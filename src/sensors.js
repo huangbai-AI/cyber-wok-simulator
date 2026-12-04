@@ -1,9 +1,9 @@
 /**
- * 极低延迟体感与交互控制器（针对 iOS Safari / 微信内置浏览器 / Android 专项优化）：
- * 1. Android 等免授权设备进入页面即刻开启体感，零等待；
- * 2. iOS 设备在 click / touchend 同步并行申请动作 + 方向双权限，避免 await 吞掉手势上下文导致授权失败；
- * 3. 颠勺检测直接读取原生角速度 + 原始加速度上升沿突变（绕过系统低通延迟，16ms 内首帧触发）；
- * 4. 倾斜滑菜直连原始角度与重力分量，无额外多帧平滑拖影。
+ * 极低延迟体感与交互控制器（带自动水平校准 + 一键归零校准）：
+ * 1. 进入授权后自动以用户当前握持/平放角度作为水平零点（不再写死 30° 倾角，避免平放时食材直接飞出）；
+ * 2. 内置 4° 防抖死区，手机平放或稳稳端着时严格输出 (0, 0) 不漂移；
+ * 3. 支持随时调用 calibrate() 把当前手势设为水平中心；
+ * 4. 启动后 280ms 静默校准期，避免刚点屏幕授权就误触发一次颠勺。
  */
 export class WokInputController {
   constructor(handleEl, { onGripChange, onTilt, onToss, onPermissionStatus }) {
@@ -18,6 +18,20 @@ export class WokInputController {
     this.permissionInFlight = false;
     this.hasOrientationEvent = false;
     this.lastTossTime = 0;
+    this.sensorReadyAt = 0;
+
+    // 水平零点校准状态（默认按平放 0° 起步，首帧自动贴合用户实际握姿）
+    this.orientCalibrated = false;
+    this.baseBeta = 0;
+    this.baseGamma = 0;
+    this.lastBeta = 0;
+    this.lastGamma = 0;
+
+    this.gravCalibrated = false;
+    this.baseGravX = 0;
+    this.baseGravY = 0;
+    this.lastGravX = 0;
+    this.lastGravY = 0;
 
     // 指针滑屏跟踪
     this.pointerId = null;
@@ -28,7 +42,7 @@ export class WokInputController {
     this.prevTime = 0;
     this.swipeTriggered = false;
 
-    // 仅保留上一采样点用于瞬时上升沿求导（零多帧滞后）
+    // 仅保留上一采样点用于瞬时上升沿求导
     this.prevRawZ = null;
     this.prevRawY = null;
     this.prevLinZ = null;
@@ -38,6 +52,31 @@ export class WokInputController {
 
     this._bindEvents();
     this._autoStartIfNoPromptNeeded();
+  }
+
+  /** 将当前手机姿态立刻校准为“水平居中”基准 */
+  calibrate() {
+    this.baseBeta = this.lastBeta;
+    this.baseGamma = this.lastGamma;
+    this.orientCalibrated = true;
+
+    this.baseGravX = this.lastGravX;
+    this.baseGravY = this.lastGravY;
+    this.gravCalibrated = true;
+
+    // 重置上一帧差值并短暂屏蔽 240ms，避免点击校准按钮的微震触发颠勺
+    this.prevRawZ = null;
+    this.prevRawY = null;
+    this.prevLinZ = null;
+    this.sensorReadyAt = performance.now() + 240;
+
+    this.onTilt(0, 0);
+  }
+
+  _applyDeadzone(delta, deadzone, span) {
+    if (Math.abs(delta) <= deadzone) return 0;
+    const sign = delta > 0 ? 1 : -1;
+    return Math.max(-1, Math.min(1, (sign * (Math.abs(delta) - deadzone)) / span));
   }
 
   _needsPermissionPrompt() {
@@ -129,7 +168,6 @@ export class WokInputController {
       try {
         promises.push(window.DeviceMotionEvent.requestPermission());
       } catch {
-        // 非有效手势调用，留待下一次 click 重试
         return;
       }
     }
@@ -168,22 +206,42 @@ export class WokInputController {
   _startSensors() {
     if (this.motionReady) return;
     this.motionReady = true;
+    this.orientCalibrated = false;
+    this.gravCalibrated = false;
+    this.prevRawZ = null;
+    this.prevRawY = null;
+    this.prevLinZ = null;
+    this.sensorReadyAt = performance.now() + 280;
 
-    // 1. 实时方向角：直连倾斜滑菜
+    // 1. 实时方向角：首帧自动以当前平放/握持姿态归零 + 4° 防抖死区
     window.addEventListener(
       'deviceorientation',
       (e) => {
         if (e.gamma == null || e.beta == null) return;
         this.hasOrientationEvent = true;
-        // 正常手持前倾角约 30°，向任意方向歪斜 26° 即可满速滑菜
-        const tx = Math.max(-1, Math.min(1, e.gamma / 26));
-        const ty = Math.max(-1, Math.min(1, (e.beta - 30) / 26));
+        this.lastBeta = e.beta;
+        this.lastGamma = e.gamma;
+
+        if (!this.orientCalibrated) {
+          // 自动将首帧姿态设为零点（若开机时手机拿得很歪超过 45°，则回退到平放 0°）
+          this.baseBeta = Math.abs(e.beta) <= 45 ? e.beta : 0;
+          this.baseGamma = Math.abs(e.gamma) <= 25 ? e.gamma : 0;
+          this.orientCalibrated = true;
+          this.onTilt(0, 0);
+          return;
+        }
+
+        const dGamma = e.gamma - this.baseGamma;
+        const dBeta = e.beta - this.baseBeta;
+        // 4° 以内防抖死区，超过 4° 后再歪 30° 达到满幅度倾斜
+        const tx = this._applyDeadzone(dGamma, 4, 30);
+        const ty = this._applyDeadzone(dBeta, 4, 30);
         this.onTilt(tx, ty);
       },
       { passive: true }
     );
 
-    // 2. 零延迟动作感应：绕过系统高通滤波滞后，直接抓角速度与原始加速度上升沿
+    // 2. 零延迟动作感应：无 orientation 时的重力零点校准回退 + 防误触上升沿颠勺识别
     window.addEventListener(
       'devicemotion',
       (e) => {
@@ -191,12 +249,25 @@ export class WokInputController {
         const grav = e.accelerationIncludingGravity;
         const rot = e.rotationRate;
 
-        // 若系统未发 orientation，直接用原始重力分量零延迟驱动倾斜
-        if (!this.hasOrientationEvent && grav && grav.x != null && grav.y != null) {
-          const tx = Math.max(-1, Math.min(1, -grav.x / 5.5));
-          const ty = Math.max(-1, Math.min(1, (grav.y + 4.5) / 5.5));
-          this.onTilt(tx, ty);
+        if (grav && grav.x != null && grav.y != null) {
+          this.lastGravX = grav.x;
+          this.lastGravY = grav.y;
+
+          if (!this.gravCalibrated) {
+            this.baseGravX = Math.abs(grav.x) <= 4.5 ? grav.x : 0;
+            this.baseGravY = Math.abs(grav.y) <= 6.5 ? grav.y : 0;
+            this.gravCalibrated = true;
+          } else if (!this.hasOrientationEvent) {
+            const dgx = -(grav.x - this.baseGravX);
+            const dgy = grav.y - this.baseGravY;
+            const tx = this._applyDeadzone(dgx, 0.75, 5.2);
+            const ty = this._applyDeadzone(dgy, 0.75, 5.2);
+            this.onTilt(tx, ty);
+          }
         }
+
+        // 启动/校准后的短暂静默期，同步更新基线但不触发颠勺
+        const inWarmup = performance.now() < this.sensorReadyAt;
 
         let dirX = 0;
         let rawJerk = 0;
@@ -204,33 +275,35 @@ export class WokInputController {
           const rz = grav.z || 0;
           const ry = grav.y || 0;
           if (this.prevRawZ !== null) {
-            rawJerk = Math.abs(rz - this.prevRawZ) + Math.abs(ry - this.prevRawY) * 0.65;
+            rawJerk = Math.abs(rz - this.prevRawZ) + Math.abs(ry - this.prevRawY) * 0.6;
           }
           this.prevRawZ = rz;
           this.prevRawY = ry;
-          dirX = Math.max(-1, Math.min(1, (grav.x || 0) / 7.5));
+          dirX = Math.max(-1, Math.min(1, ((grav.x || 0) - this.baseGravX) / 7.5));
         }
 
         let linSpike = 0;
         if (lin && (lin.z != null || lin.y != null)) {
-          const curLin = (lin.z || 0) + (lin.y || 0) * 0.6;
+          const curLin = (lin.z || 0) + (lin.y || 0) * 0.55;
           const linJerk = this.prevLinZ === null ? 0 : Math.abs(curLin - this.prevLinZ);
           this.prevLinZ = curLin;
-          linSpike = Math.abs(curLin) * 0.9 + linJerk * 0.55;
+          linSpike = Math.abs(curLin) * 0.9 + linJerk * 0.5;
           if (lin.x != null) {
             dirX = Math.max(-1, Math.min(1, lin.x / 6.5));
           }
         }
 
-        // 手腕开始上抬的第一帧（16ms 内）角速度最快冒头，优先用角速度 + 原始加速度突变抢先触发
+        if (inWarmup) return;
+
+        // 真正抬腕甩动时角速度会瞬间抬升，平放桌面或轻拿不会误触发
         const pitchRate = rot && rot.alpha != null ? Math.abs(rot.alpha) : 0;
         const rollRate = rot && rot.beta != null ? Math.abs(rot.beta) : 0;
         const peakGyro = Math.max(pitchRate, rollRate * 0.72);
 
-        const combined = Math.max(linSpike, rawJerk * 1.25) + peakGyro * 0.036;
+        const combined = Math.max(linSpike, rawJerk * 1.1) + peakGyro * 0.036;
 
-        if (peakGyro > 82 || rawJerk > 2.85 || combined > 3.2) {
-          const power = Math.max(0.66, Math.min(1.46, 0.52 + combined * 0.08));
+        if (peakGyro > 102 || (rawJerk > 3.6 && peakGyro > 35) || combined > 4.2) {
+          const power = Math.max(0.66, Math.min(1.46, 0.5 + combined * 0.075));
           this._emitToss(power, dirX);
         }
       },

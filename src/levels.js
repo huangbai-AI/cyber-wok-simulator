@@ -280,12 +280,14 @@ export class LevelManager {
     this.tiltY = 0;
     this.prevTiltX = 0;
     this.prevTiltY = 0;
+    this.steepTiltHold = 0;
 
     // 糊锅计时器与焦化状态
     this.heatTimer = 0;
     this.graceTimer = 0;
     this.heatRatio = 0;
     this.lastHeatWarnAt = 0;
+    this.steepTiltHold = 0;
     this.prevGoldenFishCount = 0;
 
     this._tmpUp = new THREE.Vector3();
@@ -314,6 +316,7 @@ export class LevelManager {
     this.graceTimer = 0.7; // 开局 0.7 秒缓冲再开始累积糊锅计时
     this.heatRatio = 0;
     this.lastHeatWarnAt = 0;
+    this.steepTiltHold = 0;
 
     while (this.foodRoot.children.length > 0) {
       this.foodRoot.remove(this.foodRoot.children[0]);
@@ -565,6 +568,13 @@ export class LevelManager {
     this.prevTiltX = this.tiltX;
     this.prevTiltY = this.tiltY;
 
+    // 只有持续大角度刻意倾倒超过 0.35 秒才允许纯倾斜倒出锅沿，平放或正常滑菜绝不误飞
+    if (tiltMag > 0.94) {
+      this.steepTiltHold += step;
+    } else {
+      this.steepTiltHold = 0;
+    }
+
     for (const item of this.items) {
       if (item.dropped) {
         droppedCount += 1;
@@ -596,10 +606,10 @@ export class LevelManager {
         this.airbornePeak = item.pos.z;
       }
 
-      // 极端大角度倾倒时允许食材沿锅壁爬升滑出锅沿并扣分
-      const pushingOut = item.pos.x * this.tiltX - item.pos.y * this.tiltY > 0.15;
+      // 仅持续大角度刻意倾倒时才允许食材沿锅壁爬升倒出并扣分
+      const pushingOut = item.pos.x * this.tiltX - item.pos.y * this.tiltY > 0.2;
       const maxR = Math.max(0.45, PAN_INNER_R - item.radius * 0.96);
-      const climbingRim = tiltMag > 0.88 && pushingOut && r > maxR - 0.06;
+      const climbingRim = this.steepTiltHold >= 0.35 && pushingOut && r > maxR - 0.06;
       const slidOverRim = climbingRim && r > PAN_OUTER_R - item.radius * 0.35;
 
       // 飞出锅沿（高空越界或极端倾倒滑出锅沿）

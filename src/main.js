@@ -12,6 +12,7 @@ const canvas = document.getElementById('scene');
 const counterEl = document.getElementById('counter');
 const subStatusEl = document.getElementById('sub-status');
 const scoreBadgeEl = document.getElementById('score-badge');
+const calibrateBtn = document.getElementById('calibrate-btn');
 const floatLayerEl = document.getElementById('float-layer');
 const toastEl = document.getElementById('toast');
 const handleZone = document.getElementById('handle-zone');
@@ -235,13 +236,14 @@ const levels = new LevelManager(scene, {
 });
 
 // 5. 零延迟体感陀螺仪 + 倾斜滑动 + 触屏/键盘控制器
-new WokInputController(handleZone, {
+const input = new WokInputController(handleZone, {
   onGripChange(gripped, isNewPress) {
     sound.unlock();
     setGripped(gripped);
     if (gripped && isNewPress) {
       sound.playGrip();
       if (levels.state === 'failed') {
+        input.calibrate();
         levels.loadLevel(levels.levelIndex);
       }
     }
@@ -266,11 +268,22 @@ new WokInputController(handleZone, {
   },
   onPermissionStatus(status) {
     if (status === 'granted') {
-      showToast('体感已开启：倾斜滑菜，抬腕颠锅', 'good', 2000);
+      showToast('已按当前握姿自动校准：倾斜滑菜、抬腕颠锅', 'good', 2200);
     } else if (status === 'denied') {
       showToast('未开体感：左右拖木柄滑菜，上滑颠锅', '', 2600);
     }
   },
+});
+
+calibrateBtn.addEventListener('click', () => {
+  sound.unlock();
+  input.calibrate();
+  wokAnim.targetTiltX = 0;
+  wokAnim.targetTiltY = 0;
+  wokAnim.tiltX = 0;
+  wokAnim.tiltY = 0;
+  levels.setTilt(0, 0);
+  showToast('已把当前握姿校准为水平中心', 'good', 1600);
 });
 
 dots.forEach((dot) => {
@@ -348,6 +361,7 @@ requestAnimationFrame(animate);
 // 自动化验收钩子
 window.__WOK_APP__ = {
   loadLevel: (i) => levels.loadLevel(i),
+  calibrate: () => input.calibrate(),
   setTilt: (tx, ty) => {
     wokAnim.targetTiltX = tx;
     wokAnim.targetTiltY = ty;
