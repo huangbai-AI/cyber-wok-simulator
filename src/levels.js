@@ -8,7 +8,7 @@ export const LEVEL_META = [
     code: '01',
     name: '荷包蛋',
     hint: '倾斜滑菜、抬腕翻面，别煎糊啦',
-    burnSeconds: 8.0,
+    burnSeconds: 7.0,
     dropPenalty: 30,
   },
   {
@@ -16,7 +16,7 @@ export const LEVEL_META = [
     code: '02',
     name: '香煎鱼块',
     hint: '连颠把鱼块煎金黄，掉出会扣分',
-    burnSeconds: 7.5,
+    burnSeconds: 7.0,
     dropPenalty: 20,
   },
   {
@@ -24,7 +24,7 @@ export const LEVEL_META = [
     code: '03',
     name: '黄金蛋炒饭',
     hint: '稳稳连颠 15 下，别洒也别炒糊',
-    burnSeconds: 6.0,
+    burnSeconds: 5.5,
     dropPenalty: 5,
   },
 ];
@@ -212,7 +212,7 @@ function buildRicePiece(kind) {
       metalness: 0.02,
     });
     const m = new THREE.Mesh(geo, mat);
-    m.castShadow = true;
+    m.castShadow = false;
     m.receiveShadow = true;
     return { mesh: m, radius: 0.105, mat, baseColor: new THREE.Color(baseHex) };
   }
@@ -278,6 +278,8 @@ export class LevelManager {
     // 体感倾斜状态（-1 ~ 1）
     this.tiltX = 0;
     this.tiltY = 0;
+    this.prevTiltX = 0;
+    this.prevTiltY = 0;
 
     // 糊锅计时器与焦化状态
     this.heatTimer = 0;
@@ -309,7 +311,7 @@ export class LevelManager {
     this.riceTossCount = 0;
     this.airbornePeak = 0;
     this.heatTimer = 0;
-    this.graceTimer = 1.0; // 开局 1 秒缓冲再开始累积糊锅计时
+    this.graceTimer = 0.7; // 开局 0.7 秒缓冲再开始累积糊锅计时
     this.heatRatio = 0;
     this.lastHeatWarnAt = 0;
 
@@ -558,6 +560,10 @@ export class LevelManager {
     let landedThisFrame = false;
 
     const tiltMag = Math.hypot(this.tiltX, this.tiltY);
+    const dTiltX = this.tiltX - this.prevTiltX;
+    const dTiltY = this.tiltY - this.prevTiltY;
+    this.prevTiltX = this.tiltX;
+    this.prevTiltY = this.tiltY;
 
     for (const item of this.items) {
       if (item.dropped) {
@@ -574,10 +580,10 @@ export class LevelManager {
 
       activeCount += 1;
 
-      // 重力 + 丝滑明显的体感倾斜滑菜加速度
+      // 重力 + 首帧即动的零延迟体感倾斜滑菜加速度
       item.vel.z += GRAVITY * step;
-      item.vel.x += this.tiltX * 16.5 * step;
-      item.vel.y -= this.tiltY * 16.5 * step;
+      item.vel.x += this.tiltX * 22.5 * step + dTiltX * 1.4;
+      item.vel.y -= this.tiltY * 22.5 * step + dTiltY * 1.4;
 
       item.pos.addScaledVector(item.vel, step);
       item.rot.x += item.angVel.x * step;
@@ -693,7 +699,7 @@ export class LevelManager {
         this.heatRatio = Math.min(1, this.heatTimer / limit);
         this._applyScorchTint(this.heatRatio);
 
-        const isWarning = this.heatRatio >= 0.55;
+        const isWarning = this.heatRatio >= 0.5;
         this.callbacks.onHeatChange(this.heatRatio, isWarning);
 
         if (isWarning && nowMs - this.lastHeatWarnAt > 820) {

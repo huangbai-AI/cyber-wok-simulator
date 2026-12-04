@@ -21,16 +21,21 @@ const victoryScoreEl = document.getElementById('victory-score');
 const victoryStatsEl = document.getElementById('victory-stats');
 const replayBtn = document.getElementById('replay-btn');
 
-// 1. 轻量化高帧率渲染器（消除手机端渲染延迟）
+// 1. 极致低延迟轻量化渲染器（手机端锁满帧，消除画面排队延迟）
+const isMobile =
+  typeof window !== 'undefined' &&
+  window.matchMedia &&
+  window.matchMedia('(pointer: coarse)').matches;
+
 const renderer = new THREE.WebGLRenderer({
   canvas,
-  antialias: true,
+  antialias: !isMobile,
   alpha: true,
   powerPreference: 'high-performance',
 });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 1.75));
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = isMobile ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.08;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -52,7 +57,8 @@ scene.add(hemiLight);
 const keyLight = new THREE.DirectionalLight(0xfff9ee, 1.45);
 keyLight.position.set(-2.6, 3.8, 10.5);
 keyLight.castShadow = true;
-keyLight.shadow.mapSize.set(1024, 1024);
+const shadowRes = isMobile ? 512 : 1024;
+keyLight.shadow.mapSize.set(shadowRes, shadowRes);
 keyLight.shadow.camera.near = 2;
 keyLight.shadow.camera.far = 22;
 keyLight.shadow.camera.left = -4.5;
@@ -179,11 +185,11 @@ const levels = new LevelManager(scene, {
     }
   },
   onHeatChange(ratio, isWarning) {
-    // 热度过 0.50 后背景平滑泛红，0.85+ 整屏强红脉动警报！
-    const redAlpha = ratio <= 0.5 ? 0 : Math.min(0.95, ((ratio - 0.5) / 0.45) * 0.95);
+    // 热度过 0.45 后背景立刻泛红，0.50 以上整屏强红脉动警报并弹出“快糊了！赶紧翻面！”
+    const redAlpha = ratio <= 0.45 ? 0 : Math.min(0.96, ((ratio - 0.45) / 0.45) * 0.96);
     dangerBgEl.style.opacity = redAlpha.toFixed(3);
-    dangerBgEl.classList.toggle('pulsing', ratio >= 0.72);
-    appEl.classList.toggle('danger-mode', ratio >= 0.64);
+    dangerBgEl.classList.toggle('pulsing', isWarning);
+    appEl.classList.toggle('danger-mode', ratio >= 0.56);
 
     if (isWarning && !inHeatWarning) {
       inHeatWarning = true;
@@ -303,6 +309,10 @@ window.addEventListener('resize', resize);
 resize();
 levels.loadLevel(0);
 
+// 首次点击即解锁音频，避免首次颠锅卡顿
+window.addEventListener('click', () => sound.unlock(), { passive: true, once: true });
+window.addEventListener('touchend', () => sound.unlock(), { passive: true, once: true });
+
 // 6. 零滞后主循环
 let prevTime = performance.now();
 function animate(now) {
@@ -310,9 +320,9 @@ function animate(now) {
   const dt = Math.min((now - prevTime) / 1000, 0.05);
   prevTime = now;
 
-  // 极快帧率无关追踪（消除手腕与画面的视觉延迟）
-  const kickDecay = Math.exp(-15 * dt);
-  const tiltAlpha = 1 - Math.exp(-34 * dt);
+  // 极速直连追踪（单帧跟手，消除手腕与画面的视觉滞后）
+  const kickDecay = Math.exp(-16 * dt);
+  const tiltAlpha = 1 - Math.exp(-60 * dt);
 
   wokAnim.kickY *= kickDecay;
   wokAnim.kickZ *= kickDecay;
