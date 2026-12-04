@@ -8,6 +8,7 @@ import { WokInputController } from './sensors.js';
 
 const appEl = document.getElementById('app');
 const dangerBgEl = document.getElementById('danger-bg');
+const themeColorMeta = document.querySelector('meta[name="theme-color"]');
 const canvas = document.getElementById('scene');
 const counterEl = document.getElementById('counter');
 const subStatusEl = document.getElementById('sub-status');
@@ -98,6 +99,24 @@ const wokAnim = {
 
 let toastTimer = null;
 let inHeatWarning = false;
+let lastChromeHex = '#a8cb97';
+
+function syncChromeColor(redAlpha) {
+  const t = Math.max(0, Math.min(1, redAlpha));
+  const r = Math.round(168 + (229 - 168) * t);
+  const g = Math.round(203 + (37 - 203) * t);
+  const b = Math.round(151 + (26 - 151) * t);
+  const hex =
+    '#' +
+    r.toString(16).padStart(2, '0') +
+    g.toString(16).padStart(2, '0') +
+    b.toString(16).padStart(2, '0');
+  if (hex === lastChromeHex) return;
+  lastChromeHex = hex;
+  document.documentElement.style.backgroundColor = hex;
+  document.body.style.backgroundColor = hex;
+  if (themeColorMeta) themeColorMeta.setAttribute('content', hex);
+}
 
 function showToast(text, type = '', duration = 2600) {
   toastEl.textContent = text;
@@ -191,6 +210,7 @@ const levels = new LevelManager(scene, {
     dangerBgEl.style.opacity = redAlpha.toFixed(3);
     dangerBgEl.classList.toggle('pulsing', isWarning);
     appEl.classList.toggle('danger-mode', ratio >= 0.56);
+    syncChromeColor(redAlpha);
 
     if (isWarning && !inHeatWarning) {
       inHeatWarning = true;
@@ -212,6 +232,7 @@ const levels = new LevelManager(scene, {
     dangerBgEl.style.opacity = '0';
     dangerBgEl.classList.remove('pulsing');
     appEl.classList.remove('danger-mode');
+    syncChromeColor(0);
     syncDots(idx);
     scoreBadgeEl.textContent = `得分 ${summary.score}`;
     showToast(msg, 'good', 2000);
