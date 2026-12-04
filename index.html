@@ -16,9 +16,12 @@
   </head>
   <body>
     <div id="app">
+      <!-- 糊锅整屏变红警报背景层 -->
+      <div id="danger-bg" class="danger-bg"></div>
+
       <canvas id="scene"></canvas>
 
-      <!-- 顶部极简 3D 白色立体数字 + 极轻关卡点 -->
+      <!-- 顶部极简 3D 白色立体数字 + 极轻关卡点 + 分数状态 -->
       <header class="hud-top">
         <div id="counter" class="puffy-number" aria-live="polite">01</div>
         <div class="level-dots" role="tablist" aria-label="切换关卡">
@@ -26,20 +29,28 @@
           <button class="dot" data-level="1" title="第二关 · 香煎鱼块" aria-label="第二关 香煎鱼块"></button>
           <button class="dot" data-level="2" title="第三关 · 黄金蛋炒饭" aria-label="第三关 黄金蛋炒饭"></button>
         </div>
-        <div id="sub-status" class="sub-status"></div>
+        <div class="status-row">
+          <span id="sub-status" class="sub-status">荷包蛋 · 翻面</span>
+          <span class="status-sep">·</span>
+          <span id="score-badge" class="score-badge">得分 100</span>
+        </div>
       </header>
 
-      <!-- 极简浮动提示（开始引导 / 过关 / 重来） -->
-      <div id="toast" class="toast visible">按住木柄凹窝，抬腕颠勺</div>
+      <!-- 扣分 / 加分飘字容器 -->
+      <div id="float-layer" class="float-layer" aria-hidden="true"></div>
 
-      <!-- 锅柄隐藏热区（确保拇指按压凹窝与滑屏体验极其灵敏） -->
+      <!-- 极简浮动提示（开始引导 / 糊锅警报 / 过关 / 重来） -->
+      <div id="toast" class="toast visible">点一下木柄开启体感，倾斜滑菜、抬腕颠锅</div>
+
+      <!-- 锅柄交互覆盖区 -->
       <div id="handle-zone" class="handle-zone" aria-label="按住锅柄颠勺"></div>
 
       <!-- 通关极简卡片 -->
       <div id="victory-overlay" class="victory-overlay hidden">
         <div class="victory-card">
           <div class="victory-badge">三关全通</div>
-          <div id="victory-stats" class="victory-stats">共颠勺 18 下</div>
+          <div id="victory-score" class="victory-score">360 分</div>
+          <div id="victory-stats" class="victory-stats">共颠勺 18 下 · 掉落 0 次</div>
           <button id="replay-btn" class="replay-btn" type="button">再来一局</button>
         </div>
       </div>

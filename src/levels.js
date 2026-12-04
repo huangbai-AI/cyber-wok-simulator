@@ -7,34 +7,33 @@ export const LEVEL_META = [
     id: 0,
     code: '01',
     name: '荷包蛋',
-    hint: '按住木柄凹窝，抬腕把荷包蛋翻面',
-    targetText: '第 1 关 · 荷包蛋翻面',
+    hint: '倾斜滑菜、抬腕翻面，别煎糊啦',
+    burnSeconds: 8.0,
+    dropPenalty: 30,
   },
   {
     id: 1,
     code: '02',
     name: '香煎鱼块',
-    hint: '连续颠翻，把鱼块都煎成金黄',
-    targetText: '第 2 关 · 香煎鱼块',
+    hint: '连颠把鱼块煎金黄，掉出会扣分',
+    burnSeconds: 7.5,
+    dropPenalty: 20,
   },
   {
     id: 2,
     code: '03',
     name: '黄金蛋炒饭',
-    hint: '稳稳连颠 15 下，别把炒饭甩洒',
-    targetText: '第 3 关 · 黄金蛋炒饭',
+    hint: '稳稳连颠 15 下，别洒也别炒糊',
+    burnSeconds: 6.0,
+    dropPenalty: 5,
   },
 ];
 
-const GRAVITY = -16.8;
+const GRAVITY = -17.6;
 
-/**
- * 构建单个有机焦边 3D 荷包蛋模型（正面白蛋白+饱满蛋黄，反面金黄焦香底）
- */
 function buildFriedEggMesh(eggTextures) {
   const group = new THREE.Group();
 
-  // 不规则圆润荷包蛋轮廓
   const shape = new THREE.Shape();
   const pts = 40;
   for (let i = 0; i <= pts; i++) {
@@ -57,7 +56,6 @@ function buildFriedEggMesh(eggTextures) {
   });
   whiteGeo.center();
 
-  // 归一化平面 UV 让放射状焦边贴图严丝合缝贴合蛋形
   const pos = whiteGeo.attributes.position;
   const uv = whiteGeo.attributes.uv;
   whiteGeo.computeBoundingBox();
@@ -68,9 +66,9 @@ function buildFriedEggMesh(eggTextures) {
     uv.setXY(i, (pos.getX(i) - bb.min.x) / sx, (pos.getY(i) - bb.min.y) / sy);
   }
 
-  // 根据法线方向拆出正面蛋白与反面金黄焦底（直接用双层超薄贴面最稳）
   const topWhiteMat = new THREE.MeshStandardMaterial({
     map: eggTextures.topMap,
+    color: new THREE.Color(0xffffff),
     roughness: 0.28,
     metalness: 0.02,
   });
@@ -79,7 +77,6 @@ function buildFriedEggMesh(eggTextures) {
   whiteMesh.receiveShadow = true;
   group.add(whiteMesh);
 
-  // 反面金黄焦脆壳层（翻面后一眼看出“煎得焦黄翻过来了”）
   const backGeo = new THREE.ShapeGeometry(shape, 28);
   backGeo.computeBoundingBox();
   const bbb = backGeo.boundingBox;
@@ -95,6 +92,7 @@ function buildFriedEggMesh(eggTextures) {
   backGeo.rotateY(Math.PI);
   const backMat = new THREE.MeshStandardMaterial({
     map: eggTextures.bottomMap,
+    color: new THREE.Color(0xffffff),
     roughness: 0.42,
     metalness: 0.02,
   });
@@ -104,11 +102,10 @@ function buildFriedEggMesh(eggTextures) {
   backMesh.receiveShadow = true;
   group.add(backMesh);
 
-  // 饱满晶莹亮黄蛋黄（半球穹顶只凸在正面，翻面后绝不会从底面穿帮）
   const yolkGeo = new THREE.SphereGeometry(0.41, 32, 20, 0, Math.PI * 2, 0, Math.PI * 0.52);
   yolkGeo.rotateX(Math.PI / 2);
   const yolkMat = new THREE.MeshStandardMaterial({
-    color: 0xffa600,
+    color: new THREE.Color(0xffa600),
     emissive: 0x3b1c00,
     emissiveIntensity: 0.16,
     roughness: 0.14,
@@ -120,12 +117,9 @@ function buildFriedEggMesh(eggTextures) {
   yolkMesh.castShadow = true;
   group.add(yolkMesh);
 
-  return { group, yolkMesh, yolkMat };
+  return { group, yolkMesh, yolkMat, scorchMats: [topWhiteMat, backMat, yolkMat] };
 }
 
-/**
- * 构建单块 3D 香煎鱼段（一面雪白嫩肉，另一面焦黄金脆，侧边深色鱼皮）
- */
 function buildFishChunkMesh(fishTextures, seed) {
   const group = new THREE.Group();
 
@@ -149,24 +143,25 @@ function buildFishChunkMesh(fishTextures, seed) {
   });
   geo.center();
 
-  // 给侧面和顶面材质
   const sideMat = new THREE.MeshStandardMaterial({
     map: fishTextures.skinMap,
+    color: new THREE.Color(0xffffff),
     roughness: 0.46,
     metalness: 0.08,
   });
   const paleMat = new THREE.MeshStandardMaterial({
     map: fishTextures.paleMap,
+    color: new THREE.Color(0xffffff),
     roughness: 0.44,
     metalness: 0.02,
   });
   const searMat = new THREE.MeshStandardMaterial({
     map: fishTextures.searMap,
+    color: new THREE.Color(0xffffff),
     roughness: 0.36,
     metalness: 0.03,
   });
 
-  // 归一化主面 UV
   geo.computeBoundingBox();
   const bb = geo.boundingBox;
   const pos = geo.attributes.position;
@@ -184,7 +179,6 @@ function buildFishChunkMesh(fishTextures, seed) {
   body.receiveShadow = true;
   group.add(body);
 
-  // 反面铺一层金黄焦脆面（翻过来后整块鱼变成诱人焦黄色）
   const searFaceGeo = new THREE.ShapeGeometry(shape, 16);
   searFaceGeo.computeBoundingBox();
   const sbb = searFaceGeo.boundingBox;
@@ -204,29 +198,25 @@ function buildFishChunkMesh(fishTextures, seed) {
   searFace.receiveShadow = true;
   group.add(searFace);
 
-  return { group, radius: Math.max(w, h) * 0.86 };
+  return { group, radius: Math.max(w, h) * 0.86, scorchMats: [paleMat, searMat] };
 }
 
-/**
- * 构建第三关散粒食材：米饭粒、软萌鸡蛋丁、翠绿葱花圈
- */
 function buildRicePiece(kind) {
   if (kind === 'rice') {
     const geo = new THREE.CapsuleGeometry(0.066, 0.13, 6, 10);
     const palette = [0xf5be45, 0xf8cc5c, 0xebb035, 0xf3c24f];
-    const tone = palette[Math.floor(Math.random() * palette.length)];
+    const baseHex = palette[Math.floor(Math.random() * palette.length)];
     const mat = new THREE.MeshStandardMaterial({
-      color: tone,
+      color: new THREE.Color(baseHex),
       roughness: 0.18,
       metalness: 0.02,
     });
     const m = new THREE.Mesh(geo, mat);
     m.castShadow = true;
     m.receiveShadow = true;
-    return { mesh: m, radius: 0.105 };
+    return { mesh: m, radius: 0.105, mat, baseColor: new THREE.Color(baseHex) };
   }
   if (kind === 'egg') {
-    // 软萌饱满的 3D 嫩黄鸡蛋块
     const geo = new THREE.IcosahedronGeometry(0.165, 2);
     const p = geo.attributes.position;
     const v = new THREE.Vector3();
@@ -238,31 +228,27 @@ function buildRicePiece(kind) {
     }
     geo.computeVertexNormals();
     const mat = new THREE.MeshStandardMaterial({
-      color: 0xffcb2e,
+      color: new THREE.Color(0xffcb2e),
       roughness: 0.34,
       metalness: 0.01,
     });
     const m = new THREE.Mesh(geo, mat);
     m.castShadow = true;
     m.receiveShadow = true;
-    return { mesh: m, radius: 0.17 };
+    return { mesh: m, radius: 0.17, mat, baseColor: new THREE.Color(0xffcb2e) };
   }
-  // 翠绿空心葱花圈
   const geo = new THREE.TorusGeometry(0.105, 0.044, 10, 20);
   const mat = new THREE.MeshStandardMaterial({
-    color: 0x4ba928,
+    color: new THREE.Color(0x4ba928),
     roughness: 0.28,
     metalness: 0.02,
   });
   const m = new THREE.Mesh(geo, mat);
   m.castShadow = true;
   m.receiveShadow = true;
-  return { mesh: m, radius: 0.13 };
+  return { mesh: m, radius: 0.13, mat, baseColor: new THREE.Color(0x4ba928) };
 }
 
-/**
- * 三关 3D 物理与状态管理器
- */
 export class LevelManager {
   constructor(scene, callbacks) {
     this.scene = scene;
@@ -277,7 +263,9 @@ export class LevelManager {
     this.levelIndex = 0;
     this.items = [];
     this.state = 'playing'; // playing | cleared | failed
+    this.score = 100;
     this.totalTosses = 0;
+    this.totalDrops = 0;
     this.levelTosses = 0;
     this.validCatchPending = false;
     this.eggFlippedHold = 0;
@@ -286,11 +274,30 @@ export class LevelManager {
     this.airbornePeak = 0;
     this.lastLandSoundAt = 0;
     this.clearedLevels = new Set();
+
+    // 体感倾斜状态（-1 ~ 1）
     this.tiltX = 0;
     this.tiltY = 0;
 
+    // 糊锅计时器与焦化状态
+    this.heatTimer = 0;
+    this.graceTimer = 0;
+    this.heatRatio = 0;
+    this.lastHeatWarnAt = 0;
+    this.prevGoldenFishCount = 0;
+
     this._tmpUp = new THREE.Vector3();
     this._tmpQuat = new THREE.Quaternion();
+    this._charColor = new THREE.Color(0x3a2012);
+    this._whiteColor = new THREE.Color(0xffffff);
+  }
+
+  resetGame() {
+    this.clearedLevels.clear();
+    this.score = 100;
+    this.totalTosses = 0;
+    this.totalDrops = 0;
+    this.loadLevel(0);
   }
 
   loadLevel(index) {
@@ -301,8 +308,11 @@ export class LevelManager {
     this.eggFlippedHold = 0;
     this.riceTossCount = 0;
     this.airbornePeak = 0;
+    this.heatTimer = 0;
+    this.graceTimer = 1.0; // 开局 1 秒缓冲再开始累积糊锅计时
+    this.heatRatio = 0;
+    this.lastHeatWarnAt = 0;
 
-    // 清理旧食材
     while (this.foodRoot.children.length > 0) {
       this.foodRoot.remove(this.foodRoot.children[0]);
     }
@@ -316,11 +326,12 @@ export class LevelManager {
       this._spawnRiceLevel();
     }
 
+    this.callbacks.onHeatChange(0, false);
     this.callbacks.onLevelChange(index, this.getHUDState());
   }
 
   _spawnEggLevel() {
-    const { group, yolkMesh, yolkMat } = buildFriedEggMesh(this.eggTextures);
+    const { group, yolkMesh, yolkMat, scorchMats } = buildFriedEggMesh(this.eggTextures);
     const z0 = getPanFloorZ(0) + 0.12;
     group.position.set(0, 0, z0);
     this.foodRoot.add(group);
@@ -330,7 +341,9 @@ export class LevelManager {
       mesh: group,
       yolkMesh,
       yolkMat,
-      radius: 0.92,
+      scorchMats,
+      baseColors: [new THREE.Color(0xffffff), new THREE.Color(0xffffff), new THREE.Color(0xffa600)],
+      radius: 1.12,
       halfH: 0.11,
       pos: new THREE.Vector3(0, 0, z0),
       vel: new THREE.Vector3(0, 0, 0),
@@ -344,7 +357,6 @@ export class LevelManager {
   }
 
   _spawnFishLevel() {
-    // 12 块紧凑排布的香煎鱼段（内圈 3 块 + 外圈 9 块，贴近参考图）
     const coords = [
       [0.0, 0.34],
       [-0.46, -0.28],
@@ -357,12 +369,11 @@ export class LevelManager {
     }
 
     coords.forEach(([x, y], idx) => {
-      const { group, radius } = buildFishChunkMesh(this.fishTextures, idx);
+      const { group, radius, scorchMats } = buildFishChunkMesh(this.fishTextures, idx);
       const r = Math.hypot(x, y);
       const z0 = getPanFloorZ(r) + 0.15;
       group.position.set(x, y, z0);
       const rotZ = Math.atan2(y, x) + Math.PI * 0.5 + (Math.random() - 0.5) * 0.35;
-      // 初始为浅色生面朝上（小概率留 2 块半焦增加自然感），颠翻后焦黄金面朝上
       const rotX = idx < 2 ? Math.PI : 0;
       group.rotation.set(rotX, 0, rotZ);
       this.foodRoot.add(group);
@@ -370,6 +381,8 @@ export class LevelManager {
       this.items.push({
         kind: 'fish',
         mesh: group,
+        scorchMats,
+        baseColors: [new THREE.Color(0xffffff), new THREE.Color(0xffffff)],
         radius: radius * 0.85,
         halfH: 0.13,
         pos: new THREE.Vector3(x, y, z0),
@@ -380,6 +393,7 @@ export class LevelManager {
         airborne: false,
       });
     });
+    this.prevGoldenFishCount = 2;
   }
 
   _spawnRiceLevel() {
@@ -388,15 +402,13 @@ export class LevelManager {
     for (let i = 0; i < 18; i++) specs.push('egg');
     for (let i = 0; i < 24; i++) specs.push('scallion');
 
-    // Fisher-Yates 洗牌，让米饭、鸡蛋丁、葱花从开局就均匀拌匀
     for (let i = specs.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
       [specs[i], specs[j]] = [specs[j], specs[i]];
     }
 
     specs.forEach((kind, idx) => {
-      const { mesh, radius } = buildRicePiece(kind);
-      // 黄金角均匀螺旋铺满锅心，消除空洞感
+      const { mesh, radius, mat, baseColor } = buildRicePiece(kind);
       const a = idx * 2.39996 + (Math.random() - 0.5) * 0.25;
       const r = Math.sqrt((idx + 0.5) / specs.length) * 1.48;
       const x = Math.cos(a) * r;
@@ -414,6 +426,8 @@ export class LevelManager {
       this.items.push({
         kind,
         mesh,
+        scorchMats: [mat],
+        baseColors: [baseColor],
         radius,
         halfH: radius * 0.85,
         pos: new THREE.Vector3(x, y, z0),
@@ -427,16 +441,18 @@ export class LevelManager {
   }
 
   setTilt(tx, ty) {
-    this.tiltX = THREE.MathUtils.clamp(tx, -0.35, 0.35);
-    this.tiltY = THREE.MathUtils.clamp(ty, -0.35, 0.35);
+    this.tiltX = THREE.MathUtils.clamp(tx, -1, 1);
+    this.tiltY = THREE.MathUtils.clamp(ty, -1, 1);
   }
 
-  /**
-   * 触发一次颠勺冲量
-   * @param {number} power 0.35 ~ 1.45（约 0.72~1.05 为黄金手感区，>1.32 容易甩飞出锅）
-   * @param {number} dirX 横向偏斜 -1 ~ 1
-   */
-  triggerToss(power = 0.85, dirX = 0) {
+  /** 调试/测试辅助：直接设置当前糊锅进度 */
+  setHeatRatio(ratio) {
+    const limit = LEVEL_META[this.levelIndex].burnSeconds;
+    this.graceTimer = 0;
+    this.heatTimer = THREE.MathUtils.clamp(ratio, 0, 1.05) * limit;
+  }
+
+  triggerToss(power = 0.88, dirX = 0) {
     if (this.state !== 'playing') return false;
 
     const p = THREE.MathUtils.clamp(power, 0.35, 1.5);
@@ -445,34 +461,35 @@ export class LevelManager {
     this.validCatchPending = true;
     this.airbornePeak = 0;
 
+    // 每次颠锅立刻给锅底降温、解除红屏警报！
+    this.heatTimer = Math.max(0, this.heatTimer * 0.15);
+    this.heatRatio = this.heatTimer / LEVEL_META[this.levelIndex].burnSeconds;
+    this._applyScorchTint(this.heatRatio);
+    this.callbacks.onHeatChange(this.heatRatio, false);
+
     if (this.levelIndex === 0) {
-      // 第一关：荷包蛋精准 180° 翻转手感
       const egg = this.items[0];
       if (!egg.dropped) {
-        const vz = 5.4 + p * 3.8; // p=0.85 -> 8.63, 空中约 1.0s
+        const vz = 5.6 + p * 3.8;
         egg.vel.z = vz;
-        egg.vel.x += dirX * (1.2 + p * 1.4) + (Math.random() - 0.5) * 0.35;
-        egg.vel.y += (p > 1.24 ? 2.6 : 0.35) + (Math.random() - 0.5) * 0.3;
-        // 控制旋转速度使黄金力度正好翻 ~180°（PI rad / 空中时长）
+        egg.vel.x += dirX * (1.2 + p * 1.4) + (Math.random() - 0.5) * 0.3;
+        egg.vel.y += (p > 1.24 ? 2.8 : 0.32) + (Math.random() - 0.5) * 0.25;
         const airTime = (2 * vz) / Math.abs(GRAVITY);
         const targetSpin = Math.PI / Math.max(0.45, airTime);
-        egg.angVel.x = targetSpin * (0.88 + p * 0.22);
-        egg.angVel.y = dirX * 1.6 + (Math.random() - 0.5) * 0.6;
-        egg.angVel.z = (Math.random() - 0.5) * 0.8;
+        egg.angVel.x = targetSpin * (0.9 + p * 0.2);
+        egg.angVel.y = dirX * 1.5 + (Math.random() - 0.5) * 0.5;
+        egg.angVel.z = (Math.random() - 0.5) * 0.7;
         egg.airborne = true;
       }
     } else if (this.levelIndex === 1) {
-      // 第二关：12 块香煎鱼块集体抛起翻面
       for (const item of this.items) {
         if (item.dropped) continue;
         const distFactor = 0.92 + (item.pos.y / PAN_INNER_R) * 0.14;
-        const vz = (4.8 + p * 3.6) * distFactor + (Math.random() - 0.5) * 1.1;
+        const vz = (5.0 + p * 3.6) * distFactor + (Math.random() - 0.5) * 1.0;
         item.vel.z = vz;
-        // 轻微往锅心收拢，除非甩太猛或歪斜太大
-        const pullIn = p > 1.25 ? -0.4 : 0.35;
-        item.vel.x += -item.pos.x * pullIn + dirX * (1.6 + p * 1.4) + (Math.random() - 0.5) * 0.8;
-        item.vel.y += -item.pos.y * pullIn + (p > 1.25 ? 2.3 : 0.25) + (Math.random() - 0.5) * 0.8;
-        // 未翻面的每次颠锅约 60% 概率翻面成功，需要 2~3 次连颠把整锅翻匀，更有成就感
+        const pullIn = p > 1.24 ? -0.45 : 0.36;
+        item.vel.x += -item.pos.x * pullIn + dirX * (1.6 + p * 1.4) + (Math.random() - 0.5) * 0.75;
+        item.vel.y += -item.pos.y * pullIn + (p > 1.24 ? 2.4 : 0.25) + (Math.random() - 0.5) * 0.75;
         const isGoldenUp = this._isFlippedUp(item);
         const airTime = (2 * vz) / Math.abs(GRAVITY);
         const baseSpin = Math.PI / Math.max(0.42, airTime);
@@ -480,7 +497,7 @@ export class LevelManager {
           ? Math.random() < 0.8
             ? 0.2
             : 1.95
-          : Math.random() < 0.62
+          : Math.random() < 0.65
             ? 0.96 + Math.random() * 0.22
             : 0.3;
         item.angVel.x = baseSpin * spinMul;
@@ -489,14 +506,13 @@ export class LevelManager {
         item.airborne = true;
       }
     } else {
-      // 第三关：上百粒黄金蛋炒饭空中绚丽翻腾
       for (const item of this.items) {
         if (item.dropped) continue;
-        const vz = 5.0 + p * 3.9 + (Math.random() - 0.5) * 2.0;
+        const vz = 5.2 + p * 3.9 + (Math.random() - 0.5) * 1.9;
         item.vel.z = vz;
-        const spillPush = p > 1.22 ? -0.55 : 0.42;
-        item.vel.x += -item.pos.x * spillPush + dirX * (1.8 + p * 1.7) + (Math.random() - 0.5) * 1.3;
-        item.vel.y += -item.pos.y * spillPush + (p > 1.22 ? 2.2 : 0.2) + (Math.random() - 0.5) * 1.3;
+        const spillPush = p > 1.2 ? -0.58 : 0.42;
+        item.vel.x += -item.pos.x * spillPush + dirX * (1.8 + p * 1.7) + (Math.random() - 0.5) * 1.2;
+        item.vel.y += -item.pos.y * spillPush + (p > 1.2 ? 2.3 : 0.2) + (Math.random() - 0.5) * 1.2;
         item.angVel.set(
           (Math.random() - 0.5) * 11,
           (Math.random() - 0.5) * 11,
@@ -515,6 +531,25 @@ export class LevelManager {
     return this._tmpUp.z < -0.35;
   }
 
+  _applyScorchTint(ratio) {
+    // 超过 55% 热度后食材开始微暗焦化，100% 变焦黑
+    const darkT = ratio <= 0.52 ? 0 : Math.min(0.76, ((ratio - 0.52) / 0.48) * 0.76);
+    for (const item of this.items) {
+      if (!item.scorchMats) continue;
+      for (let i = 0; i < item.scorchMats.length; i++) {
+        item.scorchMats[i].color.copy(item.baseColors[i]).lerp(this._charColor, darkT);
+      }
+    }
+  }
+
+  _recordDrop(item) {
+    item.dropped = true;
+    this.totalDrops += 1;
+    const penalty = LEVEL_META[this.levelIndex].dropPenalty;
+    this.score = Math.max(0, this.score - penalty);
+    this.callbacks.onDropPenalty(penalty, item.pos.x, item.pos.y, this.getHUDState());
+  }
+
   update(dt, nowMs) {
     const step = Math.min(dt, 0.033);
     let airborneCount = 0;
@@ -522,10 +557,11 @@ export class LevelManager {
     let droppedCount = 0;
     let landedThisFrame = false;
 
+    const tiltMag = Math.hypot(this.tiltX, this.tiltY);
+
     for (const item of this.items) {
       if (item.dropped) {
         droppedCount += 1;
-        // 掉出锅外的食材下落淡出
         item.vel.z += GRAVITY * step;
         item.pos.addScaledVector(item.vel, step);
         item.rot.x += item.angVel.x * step;
@@ -538,10 +574,10 @@ export class LevelManager {
 
       activeCount += 1;
 
-      // 重力 + 锅体微倾加速度
+      // 重力 + 丝滑明显的体感倾斜滑菜加速度
       item.vel.z += GRAVITY * step;
-      item.vel.x += this.tiltX * 5.2 * step;
-      item.vel.y -= this.tiltY * 5.2 * step;
+      item.vel.x += this.tiltX * 16.5 * step;
+      item.vel.y -= this.tiltY * 16.5 * step;
 
       item.pos.addScaledVector(item.vel, step);
       item.rot.x += item.angVel.x * step;
@@ -554,16 +590,23 @@ export class LevelManager {
         this.airbornePeak = item.pos.z;
       }
 
-      // 判断是否飞出锅沿
-      if (r > PAN_OUTER_R - item.radius * 0.15 && item.pos.z > -0.12) {
-        if (r > PAN_OUTER_R + 0.08 || (item.vel.z < 0 && r > PAN_INNER_R + 0.18)) {
-          item.dropped = true;
-          item.vel.x *= 1.15;
-          item.vel.y *= 1.15;
-          droppedCount += 1;
-          activeCount -= 1;
-          continue;
-        }
+      // 极端大角度倾倒时允许食材沿锅壁爬升滑出锅沿并扣分
+      const pushingOut = item.pos.x * this.tiltX - item.pos.y * this.tiltY > 0.15;
+      const maxR = Math.max(0.45, PAN_INNER_R - item.radius * 0.96);
+      const climbingRim = tiltMag > 0.88 && pushingOut && r > maxR - 0.06;
+      const slidOverRim = climbingRim && r > PAN_OUTER_R - item.radius * 0.35;
+
+      // 飞出锅沿（高空越界或极端倾倒滑出锅沿）
+      if (
+        (r > PAN_OUTER_R - item.radius * 0.15 && item.pos.z > -0.12 && (r > PAN_OUTER_R + 0.06 || (item.vel.z < 0 && r > PAN_INNER_R + 0.16))) ||
+        slidOverRim
+      ) {
+        item.vel.x *= 1.15;
+        item.vel.y *= 1.15;
+        this._recordDrop(item);
+        droppedCount += 1;
+        activeCount -= 1;
+        continue;
       }
 
       const floorZ = getPanFloorZ(r) + item.halfH;
@@ -573,37 +616,37 @@ export class LevelManager {
 
         if (item.airborne && impact > 1.3) {
           landedThisFrame = true;
-          // 荷包蛋重砸锅沿检测破黄
-          if (item.kind === 'egg' && r > PAN_INNER_R - 0.55 && impact > 8.6 && !item.yolkBroken) {
+          if (item.kind === 'egg' && r > PAN_INNER_R - 0.55 && impact > 8.8 && !item.yolkBroken) {
             item.yolkBroken = true;
             item.yolkMesh.scale.set(1.55, 1.35, 0.22);
             item.yolkMat.color.setHex(0xffb922);
-            this._fail('蛋黄磕破啦，轻点锅柄重来');
+            this._fail('蛋黄磕破啦，点锅柄重来');
             return;
           }
         }
 
-        // 柔和弹跳与锅底摩擦
-        item.vel.z = impact > 2.2 ? impact * 0.16 : 0;
-        item.vel.x *= 0.82;
-        item.vel.y *= 0.82;
+        item.vel.z = impact > 2.2 ? impact * 0.15 : 0;
 
-        // 锅碗弧度自然回滑向锅心
-        if (r > 0.15) {
-          const slopePull = (r / PAN_INNER_R) * 2.2 * step;
+        // 倾斜时给超顺滑油润阻尼（0.945），平放时快速稳住（0.86）
+        const slideDamp = tiltMag > 0.08 ? 0.945 : 0.86;
+        item.vel.x *= slideDamp;
+        item.vel.y *= slideDamp;
+
+        // 温和锅碗弧度回心引力，不会抵消体感倾斜滑动
+        if (r > 0.14) {
+          const slopePull = (r / PAN_INNER_R) * 1.15 * step;
           item.vel.x -= (item.pos.x / r) * slopePull;
           item.vel.y -= (item.pos.y / r) * slopePull;
         }
 
-        // 落地后扁平食材（荷包蛋、鱼块）自然贴平到正面或反面
         if (item.kind === 'egg' || item.kind === 'fish') {
           const flipped = this._isFlippedUp(item);
           const targetRx = flipped ? Math.PI : 0;
-          item.rot.x = THREE.MathUtils.lerp(item.rot.x, targetRx, 0.28);
-          item.rot.y = THREE.MathUtils.lerp(item.rot.y, 0, 0.28);
+          item.rot.x = THREE.MathUtils.lerp(item.rot.x, targetRx, 0.3);
+          item.rot.y = THREE.MathUtils.lerp(item.rot.y, 0, 0.3);
           item.angVel.multiplyScalar(0.55);
         } else {
-          item.angVel.multiplyScalar(0.75);
+          item.angVel.multiplyScalar(0.78);
         }
 
         if (impact < 2.2) {
@@ -613,17 +656,16 @@ export class LevelManager {
         airborneCount += 1;
       }
 
-      // 锅壁软约束（在锅口高度以下撞到锅壁时反弹）
-      const maxR = PAN_INNER_R - item.radius * 0.55;
-      if (r > maxR && item.pos.z < 0.08) {
+      // 锅内壁软碰撞约束（贴合锅内壁，不穿模；仅极端倾倒时才允许爬出锅沿）
+      if (r > maxR && item.pos.z < 0.08 && !climbingRim) {
         const nx = item.pos.x / r;
         const ny = item.pos.y / r;
         item.pos.x = nx * maxR;
         item.pos.y = ny * maxR;
         const vn = item.vel.x * nx + item.vel.y * ny;
         if (vn > 0) {
-          item.vel.x -= 1.45 * vn * nx;
-          item.vel.y -= 1.45 * vn * ny;
+          item.vel.x -= 1.35 * vn * nx;
+          item.vel.y -= 1.35 * vn * ny;
         }
       }
 
@@ -631,17 +673,40 @@ export class LevelManager {
       item.mesh.rotation.copy(item.rot);
     }
 
-    // 第二关鱼块之间做柔和防重叠分离，保持参考图里的紧凑排列质感
     if (this.levelIndex === 1) {
       this._separateFishChunks();
     }
 
-    if (landedThisFrame && nowMs - this.lastLandSoundAt > 95) {
+    if (landedThisFrame && nowMs - this.lastLandSoundAt > 90) {
       this.lastLandSoundAt = nowMs;
       this.callbacks.onFoodLand(this.levelIndex);
     }
 
     if (this.state === 'playing') {
+      // 糊锅计时：食材贴在锅底时持续升温，倾斜滑菜可略微减缓升温，颠锅立刻降温
+      if (this.graceTimer > 0) {
+        this.graceTimer = Math.max(0, this.graceTimer - step);
+      } else if (airborneCount === 0 && activeCount > 0) {
+        const slideRelief = tiltMag > 0.25 ? 0.65 : 1.0;
+        this.heatTimer += step * slideRelief;
+        const limit = LEVEL_META[this.levelIndex].burnSeconds;
+        this.heatRatio = Math.min(1, this.heatTimer / limit);
+        this._applyScorchTint(this.heatRatio);
+
+        const isWarning = this.heatRatio >= 0.55;
+        this.callbacks.onHeatChange(this.heatRatio, isWarning);
+
+        if (isWarning && nowMs - this.lastHeatWarnAt > 820) {
+          this.lastHeatWarnAt = nowMs;
+          this.callbacks.onHeatWarnPulse(this.heatRatio);
+        }
+
+        if (this.heatRatio >= 1) {
+          this._fail('糊锅啦！太久没翻面，点锅柄重来');
+          return;
+        }
+      }
+
       this._evaluateRules(step, airborneCount, activeCount, droppedCount);
     }
   }
@@ -683,36 +748,45 @@ export class LevelManager {
       }
       if (!egg.airborne && this._isFlippedUp(egg) && this.levelTosses > 0) {
         this.eggFlippedHold += step;
-        if (this.eggFlippedHold >= 0.42) {
-          this._clear('漂亮！荷包蛋完美翻面');
+        if (this.eggFlippedHold >= 0.36) {
+          this.score += 100;
+          this._clear('漂亮！荷包蛋完美翻面 +100');
         }
       } else {
         this.eggFlippedHold = 0;
       }
     } else if (this.levelIndex === 1) {
       if (droppedCount > 2) {
-        this._fail('鱼块甩飞太多啦，点锅柄重来');
+        this._fail('鱼块掉出太多啦，点锅柄重来');
         return;
       }
       const goldenCount = this.items.filter((it) => !it.dropped && this._isFlippedUp(it)).length;
+      if (goldenCount > this.prevGoldenFishCount && airborneCount === 0) {
+        const gained = (goldenCount - this.prevGoldenFishCount) * 15;
+        this.score += gained;
+        this.prevGoldenFishCount = goldenCount;
+        this.callbacks.onScoreBonus(gained, this.getHUDState());
+      }
       this.callbacks.onProgressUpdate(this.getHUDState());
       if (this.levelTosses > 0 && airborneCount === 0 && goldenCount >= 9) {
-        this._clear(`焦香出锅！${goldenCount} 块鱼段全部翻匀`);
+        this.score += 60;
+        this._clear(`焦香出锅！${goldenCount} 块鱼段翻匀 +60`);
       }
     } else {
       const total = this.items.length;
       const maxDrop = Math.floor(total * 0.18);
       if (droppedCount > maxDrop) {
-        this._fail('蛋炒饭洒出锅外啦，点锅柄重来');
+        this._fail('蛋炒饭洒太多啦，点锅柄重来');
         return;
       }
-      // 一次有效颠勺：食材明显抛起后再稳稳落回大半
       if (this.validCatchPending && this.airbornePeak > 0.72 && airborneCount < activeCount * 0.25) {
         this.validCatchPending = false;
         this.riceTossCount += 1;
+        this.score += 10;
         this.callbacks.onRiceTossCount(this.riceTossCount, this.getHUDState());
         if (this.riceTossCount >= this.riceTarget) {
-          this._clear('粒粒分明！三关全部通关');
+          this.score += 60;
+          this._clear('粒粒分明！三关全部通关 +60');
         }
       }
     }
@@ -721,12 +795,18 @@ export class LevelManager {
   _clear(message) {
     this.state = 'cleared';
     this.clearedLevels.add(this.levelIndex);
-    this.callbacks.onLevelClear(this.levelIndex, message, this.totalTosses);
+    this.heatRatio = 0;
+    this.callbacks.onHeatChange(0, false);
+    this.callbacks.onLevelClear(this.levelIndex, message, {
+      score: this.score,
+      totalTosses: this.totalTosses,
+      totalDrops: this.totalDrops,
+    });
   }
 
   _fail(message) {
     this.state = 'failed';
-    this.callbacks.onLevelFail(this.levelIndex, message);
+    this.callbacks.onLevelFail(this.levelIndex, message, this.getHUDState());
   }
 
   getHUDState() {
@@ -734,22 +814,26 @@ export class LevelManager {
       return {
         bigNumber: '01',
         subStatus: '荷包蛋 · 翻面',
+        score: this.score,
+        heatRatio: this.heatRatio,
       };
     }
     if (this.levelIndex === 1) {
       const golden = this.items.filter((it) => !it.dropped && this._isFlippedUp(it)).length;
-      const dropped = this.items.filter((it) => it.dropped).length;
       return {
         bigNumber: '02',
-        subStatus: `香煎鱼块 · 金黄 ${golden}/9${dropped > 0 ? ` · 掉 ${dropped}` : ''}`,
+        subStatus: `香煎鱼块 ${golden}/9`,
+        score: this.score,
+        heatRatio: this.heatRatio,
       };
     }
     const displayNum =
       this.riceTossCount > 0 ? String(this.riceTossCount).padStart(2, '0') : '03';
-    const dropped = this.items.filter((it) => it.dropped).length;
     return {
       bigNumber: displayNum,
-      subStatus: `蛋炒饭 · ${this.riceTossCount}/${this.riceTarget}${dropped > 0 ? ` · 洒 ${dropped}` : ''}`,
+      subStatus: `蛋炒饭 ${this.riceTossCount}/${this.riceTarget}`,
+      score: this.score,
+      heatRatio: this.heatRatio,
     };
   }
 }
