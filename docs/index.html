@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="theme-color" content="#b5d6a6" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><circle cx='32' cy='24' r='20' fill='%23383432'/><circle cx='32' cy='24' r='8' fill='%23ffa600'/><rect x='27' y='42' width='10' height='20' rx='5' fill='%23e0aa70'/></svg>"
+    />
+    <title>赛博颠勺</title>
+    <script type="module" crossorigin src="./assets/index-CLvOuy7i.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-DCYUcHzq.css">
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="scene"></canvas>
+
+      <!-- 顶部极简 3D 白色立体数字 + 极轻关卡点 -->
+      <header class="hud-top">
+        <div id="counter" class="puffy-number" aria-live="polite">01</div>
+        <div class="level-dots" role="tablist" aria-label="切换关卡">
+          <button class="dot active" data-level="0" title="第一关 · 荷包蛋" aria-label="第一关 荷包蛋"></button>
+          <button class="dot" data-level="1" title="第二关 · 香煎鱼块" aria-label="第二关 香煎鱼块"></button>
+          <button class="dot" data-level="2" title="第三关 · 黄金蛋炒饭" aria-label="第三关 黄金蛋炒饭"></button>
+        </div>
+        <div id="sub-status" class="sub-status"></div>
+      </header>
+
+      <!-- 极简浮动提示（开始引导 / 过关 / 重来） -->
+      <div id="toast" class="toast visible">按住木柄凹窝，抬腕颠勺</div>
+
+      <!-- 锅柄隐藏热区（确保拇指按压凹窝与滑屏体验极其灵敏） -->
+      <div id="handle-zone" class="handle-zone" aria-label="按住锅柄颠勺"></div>
+
+      <!-- 通关极简卡片 -->
+      <div id="victory-overlay" class="victory-overlay hidden">
+        <div class="victory-card">
+          <div class="victory-badge">三关全通</div>
+          <div id="victory-stats" class="victory-stats">共颠勺 18 下</div>
+          <button id="replay-btn" class="replay-btn" type="button">再来一局</button>
+        </div>
+      </div>
+    </div>
+
+  </body>
+</html>
