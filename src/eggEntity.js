@@ -1,9 +1,11 @@
 import * as THREE from 'three';
+import { createEggFluid, EGG_SEGS } from './eggFluid.js';
 
 /**
  * 升级版 3D 荷包蛋实体（更真实的粘稠液体流动 -> 渐进定型凝固 -> 黄金脆边 -> 焦糊 / 早翻扯碎）：
- * 1. 生蛋液阶段（uFluidity > 0）：倾斜手机时蛋清会真正顺着重力方向“向下流淌摊长”，
- *    形成自然的多叶不规则流痕，表面带水润光泽波纹，蛋黄在蛋清池内果冻般缓缓滑动与颤动；
+ * 1. 生蛋液阶段（uFluidity > 0）：蛋清轮廓由 CPU 融球场流体实时解算（见 eggFluid.js），
+ *    倾斜手机时蛋清会真正顺着重力方向“向下流淌摊长”，淌出自由液舌，表面带水润光泽波纹，
+ *    蛋黄在蛋清池内果冻般缓缓滑动与颤动；
  * 2. 凝固阶段：蛋清从受热外圈和锅底斑块处率先泛白起泡，逐步“冻住”刚才流淌出的真实形状，
  *    不再回弹成死板椭圆；
  * 3. 脱锅瞬间（cook >= 0.45）：整块荷包蛋变成完整固体，倾斜手机“呲溜”丝滑滑行；
@@ -11,11 +13,12 @@ import * as THREE from 'three';
  */
 function buildSoftEggWhiteGeometry(seed = 0) {
   const rings = 24;
-  const segs = 52;
+  const segs = EGG_SEGS;
   const positions = [];
   const uvs = [];
   const sides = [];
   const radials = [];
+  const segIds = [];
   const indices = [];
 
   const phase1 = seed * 2.13 + 0.4;
@@ -33,6 +36,7 @@ function buildSoftEggWhiteGeometry(seed = 0) {
     uvs.push(0.5, 0.5);
     sides.push(sideSign);
     radials.push(0);
+    segIds.push(0);
 
     for (let r = 1; r <= rings; r++) {
       const t = r / rings;
@@ -47,6 +51,7 @@ function buildSoftEggWhiteGeometry(seed = 0) {
         uvs.push(0.5 + p.x * t * 0.42, 0.5 + p.y * t * 0.48);
         sides.push(sideSign);
         radials.push(t);
+        segIds.push(s);
       }
     }
 
@@ -85,6 +90,7 @@ function buildSoftEggWhiteGeometry(seed = 0) {
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geo.setAttribute('aSide', new THREE.Float32BufferAttribute(sides, 1));
   geo.setAttribute('aRadial', new THREE.Float32BufferAttribute(radials, 1));
+  geo.setAttribute('aSeg', new THREE.Float32BufferAttribute(segIds, 1));
   geo.setIndex(indices);
   geo.computeVertexNormals();
   return geo;
@@ -93,6 +99,7 @@ function buildSoftEggWhiteGeometry(seed = 0) {
 const EGG_VERTEX_SHADER = /* glsl */ `
   attribute float aSide;
   attribute float aRadial;
+  attribute float aSeg;
 
   uniform float uTime;
   uniform float uCook;
@@ -100,8 +107,8 @@ const EGG_VERTEX_SHADER = /* glsl */ `
   uniform float uFluidity;
   uniform float uTear;
   uniform vec2 uTilt;
-  uniform vec2 uFlowAcc;
   uniform float uSeed;
+  uniform float uRadius[${EGG_SEGS}];
 
   varying vec2 vLocal;
   varying float vSide;
@@ -109,40 +116,35 @@ const EGG_VERTEX_SHADER = /* glsl */ `
   varying vec3 vNormalW;
   varying vec3 vViewPos;
   varying float vLiquidWave;
+  varying float vThin;
 
   void main() {
     vec3 pos = position;
     vSide = aSide;
     vRadial = aRadial;
 
-    // 1. 刚下锅时粘稠蛋液向外摊开，且带轻微不均匀流瓣
-    float angle = atan(pos.y, pos.x);
-    float lobeNoise = sin(angle * 3.0 + uSeed) * 0.06 + cos(angle * 5.0 - uSeed * 1.4) * 0.035;
-    pos.xy *= uSpread + lobeNoise * (1.0 - uSpread) * 2.0;
+    // 1. 轮廓来自 CPU 融球场流体（uRadius[52]：每个角度的真实蛋清边缘半径）
+    float segAngle = aSeg * (6.28318530718 / ${EGG_SEGS}.0);
+    vec2 dir = vec2(cos(segAngle), sin(segAngle));
+    float fluidR = uRadius[int(aSeg + 0.5)];
+    // 刚下锅时粘稠蛋液由 0.62 摊开到 1.0，且带轻微不均匀流瓣
+    float lobeNoise = sin(segAngle * 3.0 + uSeed) * 0.06 + cos(segAngle * 5.0 - uSeed * 1.4) * 0.035;
+    float rr = fluidR * (uSpread + lobeNoise * (1.0 - uSpread) * 2.0);
+    pos.xy = dir * rr * aRadial;
 
-    // 2. 真实下坡粘稠流淌形变（uFlowAcc 会随未凝固时的倾斜累积，凝固后自动定型锁住！）
-    vec2 dir = normalize(pos.xy + vec2(0.0001));
-    float flowMag = length(uFlowAcc);
-    if (flowMag > 0.001) {
-      vec2 flowDir = uFlowAcc / flowMag;
-      // 顺流方向被拉长摊开，逆流方向略微拉薄收窄，且带有机舌状波浪
-      float align = dot(dir, flowDir);
-      float tongue = 0.78 + 0.22 * sin(angle * 4.0 + uSeed * 2.1);
-      float downhillStretch = max(0.0, align) * flowMag * 0.58 * tongue;
-      float uphillPinch = max(0.0, -align) * flowMag * 0.14;
-      pos.xy += flowDir * (downhillStretch - uphillPinch) * pow(aRadial, 0.85);
-      // 液面流向下坡一侧微微增厚（液体汇集感）
-      pos.z *= 1.0 + align * flowMag * 0.18 * aRadial;
-    }
+    // 2. 液舌越长越薄（体积守恒）：上坡一侧厚、下坡液舌薄而透
+    float thin = clamp(0.95 / max(rr, 0.3), 0.42, 1.0);
+    vThin = thin;
+    pos.z *= mix(1.0, thin, 0.75);
 
     // 3. 瞬时粘稠果冻晃动与表面液态涟漪（仅在未凝固时生效）
-    float ripple = sin(uTime * 6.2 + angle * 3.0 + uSeed) * 0.026
+    float ripple = sin(uTime * 6.2 + segAngle * 3.0 + uSeed) * 0.026
                  + cos(uTime * 4.3 - aRadial * 7.0 + uSeed * 1.6) * 0.018;
     pos.xy += pos.xy * ripple * uFluidity * aRadial;
 
     float shearWeight = uFluidity * (0.24 + 0.76 * aRadial);
-    pos.x += uTilt.x * 0.26 * shearWeight;
-    pos.y -= uTilt.y * 0.26 * shearWeight;
+    pos.x += uTilt.x * 0.14 * shearWeight;
+    pos.y -= uTilt.y * 0.14 * shearWeight;
 
     // 液面高低微起伏，供片元着色器增强水光波动感
     float waveZ = sin(uTime * 7.5 + pos.x * 5.2 - pos.y * 4.8 + uSeed) * 0.009 * uFluidity * (1.0 - aRadial * 0.4);
@@ -151,11 +153,11 @@ const EGG_VERTEX_SHADER = /* glsl */ `
 
     // 4. 翻早扯碎效果
     if (uTear > 0.001) {
-      float lobe = sin(angle * 3.0 + uSeed * 2.3);
+      float lobe = sin(segAngle * 3.0 + uSeed * 2.3);
       float rip = smoothstep(-0.1, 0.75, lobe);
       pos.xy *= 1.0 + uTear * (0.24 + 0.44 * rip) * aRadial;
       pos.z *= mix(1.0, 0.36, uTear);
-      pos.z += sin(angle * 7.0 + uSeed) * 0.032 * uTear * aRadial;
+      pos.z += sin(segAngle * 7.0 + uSeed) * 0.032 * uTear * aRadial;
     }
 
     // 5. 热油煎制边缘微冒泡起伏
@@ -184,6 +186,7 @@ const EGG_FRAGMENT_SHADER = /* glsl */ `
   varying vec3 vNormalW;
   varying vec3 vViewPos;
   varying float vLiquidWave;
+  varying float vThin;
 
   float hash(vec2 p) {
     p = fract(p * vec2(123.34, 456.21));
@@ -293,6 +296,8 @@ const EGG_FRAGMENT_SHADER = /* glsl */ `
 
     // 透明度：生蛋清外圈更清透（0.28），中心厚蛋白（0.48），凝固后彻底不透明（0.99）
     float rawAlpha = mix(0.48, 0.28, smoothstep(0.2, 0.92, vRadial));
+    // 被拉长的液舌更薄更透
+    rawAlpha *= mix(0.56, 1.0, smoothstep(0.42, 0.95, vThin));
     float alpha = mix(rawAlpha, 0.99, solid);
     alpha *= 1.0 - smoothstep(0.96, 1.0, vRadial) * 0.26;
 
@@ -304,6 +309,7 @@ export function createCookingEgg({ scale = 1.0, seed = 0 } = {}) {
   const group = new THREE.Group();
 
   const whiteGeo = buildSoftEggWhiteGeometry(seed);
+  const fluid = createEggFluid({ seed });
   const uniforms = {
     uTime: { value: 0 },
     uCook: { value: 0 },
@@ -311,8 +317,8 @@ export function createCookingEgg({ scale = 1.0, seed = 0 } = {}) {
     uFluidity: { value: 1.0 },
     uTear: { value: 0.0 },
     uTilt: { value: new THREE.Vector2(0, 0) },
-    uFlowAcc: { value: new THREE.Vector2(0, 0) },
     uSeed: { value: seed * 1.37 + 0.5 },
+    uRadius: { value: fluid.radii },
   };
 
   const whiteMat = new THREE.ShaderMaterial({
@@ -363,6 +369,26 @@ export function createCookingEgg({ scale = 1.0, seed = 0 } = {}) {
 
   group.scale.setScalar(scale);
 
+  /**
+   * 推进生蛋液流体（凝固后自动冻结形状）。
+   * @param {number} wallCx 锅心在蛋局部坐标中的 X
+   * @param {number} wallCy 锅心在蛋局部坐标中的 Y
+   * @param {number} wallR 蛋液不得越过的半径（锅内壁）
+   */
+  function stepFluid(dt, tiltX, tiltY, fluidity, wallCx = 0, wallCy = 0, wallR = 1.94) {
+    fluid.step(
+      dt,
+      tiltX,
+      tiltY,
+      fluidity,
+      wallCx / scale,
+      wallCy / scale,
+      wallR / scale,
+      yolkMesh.position.x,
+      yolkMesh.position.y
+    );
+  }
+
   return {
     group,
     whiteMesh,
@@ -371,6 +397,9 @@ export function createCookingEgg({ scale = 1.0, seed = 0 } = {}) {
     yolkBaseColor,
     spillMesh,
     uniforms,
+    fluid,
+    stepFluid,
+    settleFluid: () => fluid.settle(),
     scale,
     radius: 1.12 * scale,
     halfH: 0.095 * scale,

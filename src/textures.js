@@ -247,6 +247,52 @@ export function createFishTextures() {
   return { paleMap, searMap, skinMap };
 }
 
+/** 鱼皮被粘掉后的「破皮」贴图：不规则浅色鱼肉斑 + 深色卷边（透明底） */
+export function createFishTornSkinTexture() {
+  const size = 128;
+  const canvas = makeCanvas(size, size);
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, size, size);
+
+  const pts = 11;
+  ctx.beginPath();
+  for (let i = 0; i <= pts; i++) {
+    const a = (i / pts) * Math.PI * 2;
+    const r = size * (0.3 + 0.1 * Math.sin(i * 2.3) + 0.06 * Math.cos(i * 3.7));
+    const x = size / 2 + Math.cos(a) * r;
+    const y = size / 2 + Math.sin(a) * r;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+
+  // 露出的嫩鱼肉
+  const grad = ctx.createRadialGradient(size / 2, size / 2, 4, size / 2, size / 2, size * 0.42);
+  grad.addColorStop(0.0, '#f6e7d0');
+  grad.addColorStop(0.7, '#ecd6b6');
+  grad.addColorStop(1.0, '#d9b98e');
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  // 撕裂处卷起发焦的深色边
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = 'rgba(92, 48, 20, 0.82)';
+  ctx.stroke();
+
+  // 鱼肉纤维细纹
+  ctx.strokeStyle = 'rgba(176, 132, 92, 0.45)';
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 6; i++) {
+    ctx.beginPath();
+    ctx.arc(size / 2, size / 2, 8 + i * 6, 0.4 + i * 0.3, Math.PI * 1.3 + i * 0.3);
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 /** 凹陷圆形大拇指木纹凹窝贴图（左上受暗影、右下泛暖木高光） */
 export function createThumbDimpleTexture() {
   const size = 256;

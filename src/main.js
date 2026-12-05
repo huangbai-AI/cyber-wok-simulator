@@ -5,6 +5,7 @@ import { sound } from './audio.js';
 import { buildWokRig, PAN_CENTER_Y } from './wokBuilder.js';
 import { LevelManager, LEVEL_META } from './levels.js';
 import { WokInputController } from './sensors.js';
+import { PanParticles } from './particles.js';
 
 const appEl = document.getElementById('app');
 const dangerBgEl = document.getElementById('danger-bg');
@@ -118,6 +119,30 @@ function syncChromeColor(redAlpha) {
   if (themeColorMeta) themeColorMeta.setAttribute('content', hex);
 }
 
+// 顶部大数字火候配色：第二/三关用绿 -> 黄 -> 红表达火候，第一关保持白色立体数字
+let lastNumberTint = '';
+
+function tintBigNumber(ratio) {
+  if (levels.levelIndex === 0) {
+    if (lastNumberTint !== '') {
+      counterEl.style.color = '';
+      counterEl.style.textShadow = '';
+      lastNumberTint = '';
+    }
+    return;
+  }
+  const t = Math.max(0, Math.min(1, ratio));
+  const hue = Math.round(130 - 130 * t);
+  const key = String(hue);
+  if (key === lastNumberTint) return;
+  lastNumberTint = key;
+  const layers = [1, 2, 3, 4, 5]
+    .map((i) => `0 ${i}px 0 hsl(${hue}, 72%, ${52 - i * 6}%)`)
+    .join(', ');
+  counterEl.style.color = `hsl(${hue}, 78%, 52%)`;
+  counterEl.style.textShadow = `${layers}, 0 10px 18px rgba(58, 86, 48, 0.24), 0 2px 4px rgba(58, 86, 48, 0.14)`;
+}
+
 function showToast(text, type = '', duration = 2600) {
   toastEl.textContent = text;
   toastEl.className = `toast visible ${type}`.trim();
@@ -168,7 +193,13 @@ let autoAdvanceTimer = null;
 let lastPenaltyFloatAt = 0;
 
 // 4. 三关 3D 玩法引擎
+const particles = new PanParticles();
+scene.add(particles.root);
+
 const levels = new LevelManager(scene, {
+  onLevelWillLoad() {
+    particles.clear();
+  },
   onLevelChange(idx, hud) {
     clearTimeout(autoAdvanceTimer);
     victoryOverlay.classList.add('hidden');
@@ -177,6 +208,7 @@ const levels = new LevelManager(scene, {
     dangerBgEl.classList.remove('pulsing');
     appEl.classList.remove('danger-mode');
     syncChromeColor(0);
+    tintBigNumber(0);
     syncDots(idx);
     updateHUD(hud, true);
     const meta = LEVEL_META[idx];
@@ -186,6 +218,12 @@ const levels = new LevelManager(scene, {
   },
   onIngredientDropIn() {
     sound.playCrackDrop();
+    // 下锅瞬间的热油飞溅（鱼块 / 米粒按 1/3 抽样，避免过量）
+    const stride = levels.items.length > 20 ? 3 : 1;
+    for (let i = 0; i < levels.items.length; i += stride) {
+      const it = levels.items[i];
+      particles.burstSparks(it.pos.x, it.pos.y, it.pos.z, 5, 1);
+    }
   },
   onIngredientDetached(msg, hud) {
     sound.playUnstick();
@@ -211,10 +249,6 @@ const levels = new LevelManager(scene, {
     updateHUD(hud, false);
     spawnFloatScore(`+${gained}`, false, 0, 0.6);
   },
-  onRiceTossCount(_count, hud) {
-    updateHUD(hud, true);
-    spawnFloatScore('+10', false, 0, 0.8);
-  },
   onDropPenalty(penalty, wx, wy, hud) {
     scoreBadgeEl.textContent = `得分 ${hud.score}`;
     scoreBadgeEl.classList.add('deduct');
@@ -237,6 +271,13 @@ const levels = new LevelManager(scene, {
     dangerBgEl.classList.toggle('pulsing', isWarning);
     appEl.classList.toggle('danger-mode', redAlpha >= 0.35);
     syncChromeColor(redAlpha);
+    tintBigNumber(ratio);
+
+    // 糊锅区间开始冒焦烟，越糊越浓
+    const smokeStart = levels.levelIndex === 0 ? 0.72 : 0.56;
+    particles.setSmokeLevel(
+      ratio <= smokeStart ? 0 : Math.min(1, (ratio - smokeStart) / (1 - smokeStart))
+    );
 
     if (isWarning && !inHeatWarning) {
       inHeatWarning = true;
@@ -249,6 +290,9 @@ const levels = new LevelManager(scene, {
   onHeatWarnPulse() {
     sound.playHeatWarn();
   },
+  onSparkBurst(x, y, z, intensity) {
+    particles.burstSparks(x, y, z, Math.round(3 + intensity * 4), 0.7 + intensity * 0.5);
+  },
   onFoodLand(idx) {
     sound.playLand(idx, 0.75);
   },
@@ -259,6 +303,7 @@ const levels = new LevelManager(scene, {
     dangerBgEl.classList.remove('pulsing');
     appEl.classList.remove('danger-mode');
     syncChromeColor(0);
+    particles.setSmokeLevel(0);
     syncDots(idx);
     scoreBadgeEl.textContent = `得分 ${summary.score}`;
     showToast(msg, 'good', 2000);
@@ -277,7 +322,7 @@ const levels = new LevelManager(scene, {
   },
   onLevelFail(_idx, msg, hud) {
     sound.playFail();
-    scoreBadgeEl.textContent = `得分 ${hud.score}`;
+    updateHUD(hud, false);
     showToast(msg, 'warn', 0);
   },
 });
@@ -399,8 +444,11 @@ function animate(now) {
 
   levels.foodRoot.position.set(0, PAN_CENTER_Y + wokAnim.kickY * 0.65, wokAnim.kickZ * 0.5);
   levels.foodRoot.rotation.copy(wokGroup.rotation);
+  particles.root.position.copy(levels.foodRoot.position);
+  particles.root.rotation.copy(levels.foodRoot.rotation);
 
   levels.update(dt, now);
+  particles.update(dt);
   renderer.render(scene, camera);
 }
 requestAnimationFrame(animate);
@@ -429,6 +477,8 @@ window.__WOK_APP__ = {
     score: levels.score,
     totalDrops: levels.totalDrops,
     heatRatio: Number(levels.heatRatio.toFixed(2)),
+    airborne: levels.debugAirborne ?? null,
+    active: levels.debugActive ?? null,
     dangerBgOpacity: dangerBgEl.style.opacity,
     eggPos: levels.items[0] ? { x: Number(levels.items[0].pos.x.toFixed(2)), y: Number(levels.items[0].pos.y.toFixed(2)) } : null,
     hud: levels.getHUDState(),

@@ -1,11 +1,21 @@
 import * as THREE from 'three';
-import { createFishTextures } from './textures.js';
+import { createFishTextures, createFishTornSkinTexture } from './textures.js';
 import { PAN_CENTER_Y, PAN_INNER_R, PAN_OUTER_R, getPanFloorZ } from './wokBuilder.js';
 import { createCookingEgg } from './eggEntity.js';
 
 export const EGG_UNSTICK_COOK = 0.45;
 export const EGG_TEAR_COOK = 0.43;
 export const FISH_UNSTICK_COOK = 0.34;
+/** 鱼块底面煎到这个熟度后开始发焦 */
+export const FISH_CHAR_START = 0.72;
+/** 焦色达到这个值算「煎糊的一块」 */
+export const FISH_CHAR_COUNT_AT = 0.6;
+/** 煎糊的鱼块达到这个数量即失败 */
+export const FISH_CHAR_FAIL = 3;
+/** 蛋炒饭：焦糊米粒占比超过这个值即失败 */
+export const RICE_CHAR_FAIL_RATIO = 0.25;
+/** 蛋炒饭：熟度达到这个值即出锅 */
+export const RICE_DONE_CLEAR = 0.98;
 
 export const LEVEL_META = [
   {
@@ -28,8 +38,9 @@ export const LEVEL_META = [
     id: 2,
     code: '03',
     name: '黄金蛋炒饭',
-    hint: '连颠 15 下炒散出锅气，停太久会炒糊',
+    hint: '颠锅让米粒受热均匀，熟透出锅气，停太久会炒糊',
     burnSeconds: 5.6,
+    riceCookSeconds: 12,
     dropPenalty: 5,
   },
 ];
@@ -111,7 +122,29 @@ function buildFishChunkMesh(fishTextures, seed) {
   searMesh.receiveShadow = true;
   group.add(searMesh);
 
-  return { group, radius: Math.max(w, h) * 0.86, scorchMats: [paleMat, searMat] };
+  // 破皮面片：鱼皮还没煎定型就强行颠锅，会粘掉一块鱼皮（默认隐藏）
+  const tornGeo = new THREE.PlaneGeometry(0.3, 0.3);
+  const tornMat = new THREE.MeshStandardMaterial({
+    map: fishTextures.tornMap,
+    transparent: true,
+    alphaTest: 0.08,
+    roughness: 0.5,
+    metalness: 0.02,
+  });
+  const tornPatch = new THREE.Mesh(tornGeo, tornMat);
+  const a = seed * 2.399;
+  tornPatch.position.set(Math.cos(a) * w * 0.3, Math.sin(a) * h * 0.3, 0.158);
+  tornPatch.rotation.z = a;
+  tornPatch.scale.setScalar(0.85 + ((seed * 7) % 5) * 0.09);
+  tornPatch.visible = false;
+  group.add(tornPatch);
+
+  return {
+    group,
+    radius: Math.max(w, h) * 0.86,
+    scorchMats: [paleMat, searMat],
+    tornPatch,
+  };
 }
 
 function buildRicePiece(kind) {
@@ -175,6 +208,7 @@ export class LevelManager {
     this.scene = scene;
     this.callbacks = callbacks;
     this.fishTextures = createFishTextures();
+    this.fishTextures.tornMap = createFishTornSkinTexture();
 
     this.foodRoot = new THREE.Group();
     this.foodRoot.position.set(0, PAN_CENTER_Y, 0);
@@ -182,16 +216,13 @@ export class LevelManager {
 
     this.levelIndex = 0;
     this.items = [];
+    this.clumps = [];
     this.state = 'playing';
     this.score = 100;
     this.totalTosses = 0;
     this.totalDrops = 0;
     this.levelTosses = 0;
-    this.validCatchPending = false;
     this.eggFlippedHold = 0;
-    this.riceTossCount = 0;
-    this.riceTarget = 15;
-    this.airbornePeak = 0;
     this.lastLandSoundAt = 0;
     this.clearedLevels = new Set();
 
@@ -202,18 +233,22 @@ export class LevelManager {
     this.prevTiltY = 0;
     this.steepTiltHold = 0;
 
-    // 糊锅 / 定型状态
-    this.heatTimer = 0;
-    this.graceTimer = 0;
+    // 火候 / 判定状态
     this.heatRatio = 0;
     this.lastHeatWarnAt = 0;
     this.prevGoldenFishCount = 0;
-    this.fishSearTime = 0;
+    this.fishGolden = 0;
+    this.fishCharred = 0;
     this.fishDetachedNotified = false;
     this.eggDetachedNotified = false;
+    this.riceDoneness = 0;
+    this.riceCharRatio = 0;
+    this.riceMaxRest = 0;
+    this.riceMilestone = 0;
 
     this._tmpUp = new THREE.Vector3();
     this._tmpQuat = new THREE.Quaternion();
+    this._tmpV3 = new THREE.Vector3();
     this._charColor = new THREE.Color(0x3a2012);
     this._yolkChar = new THREE.Color(0x52250a);
     this._tmpColor = new THREE.Color();
@@ -230,24 +265,26 @@ export class LevelManager {
   loadLevel(index) {
     this.levelIndex = index;
     this.state = 'playing';
+    this.callbacks.onLevelWillLoad(index);
     this.levelTosses = 0;
-    this.validCatchPending = false;
     this.eggFlippedHold = 0;
-    this.riceTossCount = 0;
-    this.airbornePeak = 0;
-    this.heatTimer = 0;
-    this.graceTimer = index === 2 ? 0.8 : 0.4;
     this.heatRatio = 0;
     this.lastHeatWarnAt = 0;
     this.steepTiltHold = 0;
-    this.fishSearTime = 0;
     this.fishDetachedNotified = false;
     this.eggDetachedNotified = false;
+    this.fishGolden = 0;
+    this.fishCharred = 0;
+    this.riceDoneness = 0;
+    this.riceCharRatio = 0;
+    this.riceMaxRest = 0;
+    this.riceMilestone = 0;
 
     while (this.foodRoot.children.length > 0) {
       this.foodRoot.remove(this.foodRoot.children[0]);
     }
     this.items = [];
+    this.clumps = [];
 
     if (index === 0) {
       this._spawnEggLevel();
@@ -285,7 +322,6 @@ export class LevelManager {
       tearProgress: 0,
       yolkBroken: false,
       yolkVel: new THREE.Vector2(0, 0),
-      flowAcc: new THREE.Vector2(0, 0),
       dropped: false,
       airborne: true,
     });
@@ -305,7 +341,7 @@ export class LevelManager {
     }
 
     coords.forEach(([x, y], idx) => {
-      const { group, radius, scorchMats } = buildFishChunkMesh(this.fishTextures, idx);
+      const { group, radius, scorchMats, tornPatch } = buildFishChunkMesh(this.fishTextures, idx);
       const r = Math.hypot(x, y);
       const z0 = getPanFloorZ(r) + 0.15;
       group.position.set(x, y, z0);
@@ -318,6 +354,7 @@ export class LevelManager {
         kind: 'fish',
         mesh: group,
         scorchMats,
+        tornPatch,
         baseColors: [new THREE.Color(0xffffff), new THREE.Color(0xffffff)],
         radius: radius * 0.85,
         halfH: 0.13,
@@ -325,7 +362,11 @@ export class LevelManager {
         vel: new THREE.Vector3(),
         rot: new THREE.Euler(rotX, 0, rotZ),
         angVel: new THREE.Vector3(),
-        detached: false,
+        // 每块独立熟度：开局就有两块是金黄面朝上（底面早已煎好）
+        sear: idx < 2 ? 0.5 : 0,
+        char: 0,
+        torn: false,
+        detached: idx < 2,
         dropped: false,
         airborne: false,
       });
@@ -344,14 +385,41 @@ export class LevelManager {
       [specs[i], specs[j]] = [specs[j], specs[i]];
     }
 
-    specs.forEach((kind) => {
+    // 开局是 4 坨真正粘在一起的饭团：前几次颠锅靠落地撞击把它们震散成满锅颗粒
+    const clumpCount = 4;
+    for (let i = 0; i < clumpCount; i++) {
+      const a = (i / clumpCount) * Math.PI * 2 + 0.6;
+      const r = 0.7 + (i % 2) * 0.2;
+      const cx = Math.cos(a) * r;
+      const cy = Math.sin(a) * r;
+      this.clumps.push({
+        cx,
+        cy,
+        cz: getPanFloorZ(Math.hypot(cx, cy)) + 0.3,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        bond: 1,
+        radius: 0.42,
+        halfH: 0.2,
+        airborne: false,
+        dropped: false,
+        members: [],
+      });
+    }
+
+    specs.forEach((kind, i) => {
       const { mesh, radius, mat, rawColor, goldColor } = buildRicePiece(kind);
+      const clump = this.clumps[i % clumpCount];
+      // 紧凑半球堆积：团内成员各自记录相对团心的偏移
       const a = Math.random() * Math.PI * 2;
-      // 刚下锅略微聚团在锅中，连颠后才会逐渐散开蓬松！
-      const r = Math.sqrt(Math.random()) * 1.18;
-      const x = Math.cos(a) * r;
-      const y = Math.sin(a) * r;
-      const z0 = getPanFloorZ(r) + radius + Math.random() * 0.16;
+      const d = Math.sqrt(Math.random()) * 0.34;
+      const ox = Math.cos(a) * d;
+      const oy = Math.sin(a) * d;
+      const oz = Math.sqrt(Math.max(0, 0.34 * 0.34 - d * d)) * 0.55 + radius;
+      const x = clump.cx + ox;
+      const y = clump.cy + oy;
+      const z0 = clump.cz + oz;
       mesh.position.set(x, y, z0);
       const rot = new THREE.Euler(
         Math.random() * Math.PI,
@@ -361,7 +429,7 @@ export class LevelManager {
       mesh.rotation.copy(rot);
       this.foodRoot.add(mesh);
 
-      this.items.push({
+      const item = {
         kind,
         mesh,
         scorchMats: [mat],
@@ -374,10 +442,20 @@ export class LevelManager {
         vel: new THREE.Vector3(),
         rot,
         angVel: new THREE.Vector3(),
+        clump,
+        ox,
+        oy,
+        oz,
+        // 熟度（贴锅受热才涨）与焦糊（连续贴锅太久）
+        done: 0,
+        char: 0,
+        restTime: 0,
         detached: true,
         dropped: false,
         airborne: false,
-      });
+      };
+      clump.members.push(item);
+      this.items.push(item);
     });
     this.callbacks.onIngredientDropIn();
   }
@@ -390,7 +468,6 @@ export class LevelManager {
   /** 调试/测试辅助：直接设置当前熟度/糊锅进度 */
   setHeatRatio(ratio) {
     const r = THREE.MathUtils.clamp(ratio, 0, 1.05);
-    this.graceTimer = 0;
     if (this.levelIndex === 0) {
       const egg = this.items[0];
       if (egg) {
@@ -399,18 +476,34 @@ export class LevelManager {
         egg.uniforms.uSpread.value = 1.0;
         egg.uniforms.uCook.value = r;
         egg.uniforms.uFluidity.value = THREE.MathUtils.clamp(1.0 - r / EGG_UNSTICK_COOK, 0, 1);
-        if (r >= EGG_UNSTICK_COOK) egg.detached = true;
+        if (r >= EGG_UNSTICK_COOK) {
+          egg.detached = true;
+          egg.settleFluid();
+        }
       }
       this.heatRatio = r;
-    } else {
-      const limit = LEVEL_META[this.levelIndex].burnSeconds;
-      this.heatTimer = r * limit;
-      this.heatRatio = r;
-      if (this.levelIndex === 1 && r >= FISH_UNSTICK_COOK) {
-        this.fishSearTime = limit * FISH_UNSTICK_COOK;
-        for (const it of this.items) it.detached = true;
-      }
+      return;
     }
+
+    if (this.levelIndex === 1) {
+      // 鱼块：给每块写入相同的底面熟度
+      for (const it of this.items) {
+        it.sear = r;
+        it.char = THREE.MathUtils.clamp((r - FISH_CHAR_START) / (1 - FISH_CHAR_START), 0, 1);
+        it.detached = r >= FISH_UNSTICK_COOK;
+      }
+      this.heatRatio = Math.min(1, r);
+      return;
+    }
+
+    // 蛋炒饭：给每粒写入相同的熟度与连续贴锅时长
+    const limit = LEVEL_META[2].burnSeconds;
+    for (const it of this.items) {
+      it.done = Math.min(1, r);
+      it.restTime = r * limit;
+      it.char = 0;
+    }
+    this.heatRatio = Math.min(1, r);
   }
 
   triggerToss(power = 0.88, dirX = 0) {
@@ -419,8 +512,6 @@ export class LevelManager {
     const p = THREE.MathUtils.clamp(power, 0.35, 1.5);
     this.totalTosses += 1;
     this.levelTosses += 1;
-    this.validCatchPending = true;
-    this.airbornePeak = 0;
 
     if (this.levelIndex === 0) {
       const egg = this.items[0];
@@ -453,33 +544,36 @@ export class LevelManager {
     }
 
     if (this.levelIndex === 1) {
-      // 第二关真实难点：鱼皮还没煎定型（前 ~2.5 秒）时粘锅颠不动，提醒先煎定型！
-      const fishReady = this.fishSearTime >= LEVEL_META[1].burnSeconds * FISH_UNSTICK_COOK;
-      if (!fishReady) {
-        for (const item of this.items) {
-          if (item.dropped) continue;
-          item.vel.z = 1.6 + Math.random() * 0.5;
-          item.airborne = true;
-        }
-        this.callbacks.onStickyHint('鱼皮还粘锅，先煎两秒定型再翻！');
-        return true;
-      }
-
-      // 鱼块定型后正常降温并翻面
-      this.heatTimer = Math.max(0, this.heatTimer * 0.2);
-      this.heatRatio = this.heatTimer / LEVEL_META[1].burnSeconds;
-      this._applyScorchTint(this.heatRatio);
-      this.callbacks.onHeatChange(this.heatRatio, false);
-
+      // 第二关：每块鱼独立判断——底面还没煎定型就强行颠锅，只会小幅抖动并粘掉一块鱼皮
+      let stuckCount = 0;
       for (const item of this.items) {
         if (item.dropped) continue;
+        const rawSideDown = !this._isFlippedUp(item);
+        const ready = item.sear >= FISH_UNSTICK_COOK;
+
+        if (rawSideDown && !ready) {
+          stuckCount += 1;
+          if (!item.torn) {
+            item.torn = true;
+            if (item.tornPatch) item.tornPatch.visible = true;
+          }
+          item.vel.z = 1.6 + Math.random() * 0.5;
+          item.angVel.set(
+            (Math.random() - 0.5) * 1.4,
+            (Math.random() - 0.5) * 1.4,
+            (Math.random() - 0.5) * 1.4
+          );
+          item.airborne = true;
+          continue;
+        }
+
         const distFactor = 0.92 + (item.pos.y / PAN_INNER_R) * 0.14;
         const vz = (5.0 + p * 3.6) * distFactor + (Math.random() - 0.5) * 1.0;
         item.vel.z = vz;
         const pullIn = p > 1.24 ? -0.45 : 0.36;
         item.vel.x += -item.pos.x * pullIn + dirX * (1.6 + p * 1.4) + (Math.random() - 0.5) * 0.75;
         item.vel.y += -item.pos.y * pullIn + (p > 1.24 ? 2.4 : 0.25) + (Math.random() - 0.5) * 0.75;
-        const isGoldenUp = this._isFlippedUp(item);
+        const isGoldenUp = !rawSideDown;
         const airTime = (2 * vz) / Math.abs(GRAVITY);
         const baseSpin = Math.PI / Math.max(0.42, airTime);
         const spinMul = isGoldenUp
@@ -494,20 +588,26 @@ export class LevelManager {
         item.angVel.z = (Math.random() - 0.5) * 2.2;
         item.airborne = true;
       }
+      if (stuckCount > 0) {
+        this.callbacks.onStickyHint('鱼皮还粘锅，先煎两秒定型再翻！');
+      }
       return true;
     }
 
-    // 第三关：黄金蛋炒饭，每次颠锅立刻降温、打散米粒、增加锅气金黄度
-    this.heatTimer = Math.max(0, this.heatTimer * 0.15);
-    this.heatRatio = this.heatTimer / LEVEL_META[2].burnSeconds;
-    this._applyScorchTint(this.heatRatio);
-    this.callbacks.onHeatChange(this.heatRatio, false);
+    // 第三关：还没震散的饭团整团起飞；已散开的米粒各自飞散
+    for (const c of this.clumps) {
+      if (c.dropped || c.bond <= 0) continue;
+      c.vz = 5.0 + p * 3.8 + (Math.random() - 0.5) * 1.2;
+      const spillPush = p > 1.2 ? -0.58 : 0.42;
+      c.vx += -c.cx * spillPush + dirX * (1.8 + p * 1.7) + (Math.random() - 0.5) * 0.8;
+      c.vy += -c.cy * spillPush + (p > 1.2 ? 2.3 : 0.2) + (Math.random() - 0.5) * 0.8;
+      c.airborne = true;
+    }
 
-    // 越炒越散越蓬松（前期微微聚团，后期粒粒分明）
-    const fluffBoost = 0.85 + Math.min(0.35, (this.riceTossCount / this.riceTarget) * 0.35);
     for (const item of this.items) {
       if (item.dropped) continue;
-      const vz = (5.0 + p * 3.8) * fluffBoost + (Math.random() - 0.5) * 1.9;
+      if (item.clump && item.clump.bond > 0) continue;
+      const vz = (5.0 + p * 3.8) * 1.15 + (Math.random() - 0.5) * 1.9;
       item.vel.z = vz;
       const spillPush = p > 1.2 ? -0.58 : 0.42;
       item.vel.x += -item.pos.x * spillPush + dirX * (1.8 + p * 1.7) + (Math.random() - 0.5) * 1.25;
@@ -528,23 +628,138 @@ export class LevelManager {
     return this._tmpUp.z < -0.35;
   }
 
-  _applyScorchTint(ratio) {
-    if (this.levelIndex === 0) return;
-    const darkT = ratio <= 0.52 ? 0 : Math.min(0.76, ((ratio - 0.52) / 0.48) * 0.76);
-    const wokHei =
-      this.levelIndex === 2 ? Math.min(1, this.riceTossCount / this.riceTarget) : 0;
+  /** 第二关：每块鱼独立的底面熟度、焦色与脱锅 */
+  _updateFishSear(item, step) {
+    const resting = !item.airborne;
+    const rawSideDown = !this._isFlippedUp(item);
+    if (resting && rawSideDown) {
+      item.sear = Math.min(1.3, item.sear + step / LEVEL_META[1].burnSeconds);
+    }
+    item.char = THREE.MathUtils.clamp(
+      (item.sear - FISH_CHAR_START) / (1 - FISH_CHAR_START),
+      0,
+      1
+    );
+    if (!item.detached && item.sear >= FISH_UNSTICK_COOK) {
+      item.detached = true;
+      if (!this.fishDetachedNotified) {
+        this.fishDetachedNotified = true;
+        this.callbacks.onIngredientDetached(
+          '鱼皮煎定型脱锅啦！现在可以颠锅翻面！',
+          this.getHUDState()
+        );
+      }
+    }
+    // 焦色按块独立：已翻面的鱼块不再跟着变黑；达到「煎糊」阈值（0.6）时已经明显发黑
+    const charT = Math.min(1, item.char * 1.35);
+    for (let i = 0; i < item.scorchMats.length; i++) {
+      item.scorchMats[i].color.copy(item.baseColors[i]).lerp(this._charColor, charT);
+    }
+  }
 
-    for (const item of this.items) {
-      if (!item.scorchMats) continue;
-      for (let i = 0; i < item.scorchMats.length; i++) {
-        if (this.levelIndex === 2 && item.rawColor && item.goldColor) {
-          this._tmpColor.copy(item.rawColor).lerp(item.goldColor, wokHei);
-          item.scorchMats[i].color.copy(this._tmpColor).lerp(this._charColor, darkT);
-        } else {
-          item.scorchMats[i].color.copy(item.baseColors[i]).lerp(this._charColor, darkT);
+  /** 第三关：单粒熟度（贴锅才涨）与焦糊（连续贴锅太久） */
+  _updateRiceCook(item, step, resting) {
+    if (resting) {
+      item.done = Math.min(1, item.done + step / LEVEL_META[2].riceCookSeconds);
+      item.restTime += step;
+      if (item.restTime > LEVEL_META[2].burnSeconds) {
+        item.char = Math.min(1, item.char + step / 3.0);
+      }
+    } else {
+      item.restTime = 0;
+    }
+    // 生白 -> 金黄（熟度），再按焦糊变黑
+    this._tmpColor.copy(item.rawColor).lerp(item.goldColor, item.done);
+    item.scorchMats[0].color
+      .copy(this._tmpColor)
+      .lerp(this._charColor, Math.min(1, item.char * 1.35));
+  }
+
+  /** 第三关：还没震散的饭团按刚体运动（整团一起滑、一起落） */
+  _updateClumps(step, nowMs) {
+    for (const c of this.clumps) {
+      if (c.dropped || c.bond <= 0) continue;
+
+      c.vz += GRAVITY * step;
+      c.vx += this.tiltX * 4.0 * step;
+      c.vy -= this.tiltY * 4.0 * step;
+      c.cx += c.vx * step;
+      c.cy += c.vy * step;
+      c.cz += c.vz * step;
+
+      const r = Math.hypot(c.cx, c.cy);
+
+      if (r > PAN_OUTER_R - c.radius * 0.2 && c.cz > -0.12) {
+        c.dropped = true;
+        for (const m of c.members) {
+          if (!m.dropped) this._recordDrop(m);
+        }
+        continue;
+      }
+
+      const floorZ = getPanFloorZ(r) + c.halfH;
+      if (c.cz <= floorZ) {
+        const impact = Math.abs(c.vz);
+        c.cz = floorZ;
+        if (c.airborne && impact > 1.3) {
+          this.callbacks.onSparkBurst(c.cx, c.cy, c.cz, Math.min(1, impact / 9));
+          if (nowMs - this.lastLandSoundAt > 90) {
+            this.lastLandSoundAt = nowMs;
+            this.callbacks.onFoodLand(2);
+          }
+          this._shatterClump(c, impact);
+        }
+        c.vz = impact > 2.2 ? impact * 0.15 : 0;
+        c.vx *= 0.86;
+        c.vy *= 0.86;
+        if (r > 0.14) {
+          const slopePull = (r / PAN_INNER_R) * 1.15 * step;
+          c.vx -= (c.cx / r) * slopePull;
+          c.vy -= (c.cy / r) * slopePull;
+        }
+        if (impact < 2.2) c.airborne = false;
+      } else {
+        c.airborne = true;
+      }
+
+      const maxR = Math.max(0.45, PAN_INNER_R - c.radius * 0.96);
+      if (r > maxR && c.cz < 0.08) {
+        const nx = c.cx / r;
+        const ny = c.cy / r;
+        c.cx = nx * maxR;
+        c.cy = ny * maxR;
+        const vn = c.vx * nx + c.vy * ny;
+        if (vn > 0) {
+          c.vx -= 1.35 * vn * nx;
+          c.vy -= 1.35 * vn * ny;
         }
       }
     }
+  }
+
+  /** 落地撞击把饭团真正震散：bond 扣到 0 时成员获得径向冲量并释放为独立颗粒 */
+  _shatterClump(c, impact) {
+    c.bond -= impact / 16;
+    if (c.bond > 0) return;
+    c.bond = 0;
+    for (const m of c.members) {
+      if (m.dropped) continue;
+      const d = Math.hypot(m.ox, m.oy) || 1;
+      const k = 0.5 + Math.random() * 1.0;
+      m.pos.set(c.cx + m.ox, c.cy + m.oy, c.cz + m.oz);
+      m.vel.set(
+        c.vx + (m.ox / d) * k * 1.4 + (Math.random() - 0.5) * 0.9,
+        c.vy + (m.oy / d) * k * 1.4 + (Math.random() - 0.5) * 0.9,
+        1.0 + Math.random() * 1.8
+      );
+      m.angVel.set(
+        (Math.random() - 0.5) * 9,
+        (Math.random() - 0.5) * 9,
+        (Math.random() - 0.5) * 9
+      );
+      m.airborne = true;
+    }
+    c.members = [];
   }
 
   _recordDrop(item) {
@@ -562,6 +777,7 @@ export class LevelManager {
     let activeCount = 0;
     let droppedCount = 0;
     let landedThisFrame = false;
+    let sparkBursts = 0;
 
     const tiltMag = Math.hypot(this.tiltX, this.tiltY);
     const dTiltX = this.tiltX - this.prevTiltX;
@@ -575,10 +791,13 @@ export class LevelManager {
       this.steepTiltHold = 0;
     }
 
+    if (this.levelIndex === 2) {
+      this._updateClumps(step, nowMs);
+    }
+
     for (const item of this.items) {
       if (item.kind === 'egg' && item.uniforms) {
         item.uniforms.uTime.value = timeSec;
-        item.uniforms.uTilt.value.set(this.tiltX, this.tiltY);
         if (item.torn) {
           item.tearProgress = Math.min(1, item.tearProgress + step * 4.5);
           item.uniforms.uTear.value = item.tearProgress;
@@ -606,6 +825,18 @@ export class LevelManager {
 
       activeCount += 1;
 
+      // 还没震散的饭团：成员跟随团刚体运动（整团一起滑、一起落、一起受热）
+      if (item.clump && item.clump.bond > 0) {
+        const c = item.clump;
+        item.pos.set(c.cx + item.ox, c.cy + item.oy, c.cz + item.oz);
+        item.airborne = c.airborne;
+        item.mesh.position.copy(item.pos);
+        item.mesh.rotation.copy(item.rot);
+        this._updateRiceCook(item, step, !c.airborne);
+        if (c.airborne) airborneCount += 1;
+        continue;
+      }
+
       // 第一关荷包蛋生液流动 + 凝固状态推进
       if (item.kind === 'egg' && item.uniforms) {
         item.age += step;
@@ -625,18 +856,29 @@ export class LevelManager {
           const fluidity = THREE.MathUtils.clamp(1.0 - item.cook / EGG_UNSTICK_COOK, 0, 1);
           item.uniforms.uFluidity.value = fluidity;
 
-          // 生蛋液顺着倾斜方向真正向下流动摊长，凝固后永久定型锁住该流痕！
-          if (fluidity > 0.04 && tiltMag > 0.08) {
-            item.flowAcc.x += this.tiltX * fluidity * 0.52 * step;
-            item.flowAcc.y -= this.tiltY * fluidity * 0.52 * step;
-            const fLen = item.flowAcc.length();
-            if (fLen > 0.62) item.flowAcc.multiplyScalar(0.62 / fLen);
-          }
-          item.uniforms.uFlowAcc.value.copy(item.flowAcc);
+          // 生蛋液顺着倾斜方向真正向下流淌摊长（CPU 融球场流体），凝固后永久定型锁住该流痕！
+          // 蛋会自转，先把倾斜方向与锅心位置变换到蛋的局部坐标系
+          this._tmpQuat.setFromEuler(item.rot).invert();
+          this._tmpV3.set(this.tiltX, this.tiltY, 0).applyQuaternion(this._tmpQuat);
+          const localTiltX = this._tmpV3.x;
+          const localTiltY = this._tmpV3.y;
+          item.uniforms.uTilt.value.set(localTiltX, localTiltY);
+          this._tmpV3.set(-item.pos.x, -item.pos.y, 0).applyQuaternion(this._tmpQuat);
+          item.stepFluid(
+            step,
+            localTiltX,
+            localTiltY,
+            fluidity,
+            this._tmpV3.x,
+            this._tmpV3.y,
+            PAN_INNER_R - 0.1
+          );
 
           // 蛋黄在流动蛋清中顺坡果冻晃动与微移
-          const targetYx = 0.05 + item.flowAcc.x * 0.22 + this.tiltX * 0.14 * fluidity;
-          const targetYy = 0.02 + item.flowAcc.y * 0.22 - this.tiltY * 0.14 * fluidity;
+          const flowX = item.fluid.centroidX;
+          const flowY = item.fluid.centroidY;
+          const targetYx = 0.05 + flowX * 0.55 + localTiltX * 0.12 * fluidity;
+          const targetYy = 0.02 + flowY * 0.55 - localTiltY * 0.12 * fluidity;
           item.yolkVel.x += (targetYx - item.yolkMesh.position.x) * 62 * step;
           item.yolkVel.y += (targetYy - item.yolkMesh.position.y) * 62 * step;
           item.yolkVel.multiplyScalar(Math.exp(-10 * step));
@@ -672,10 +914,6 @@ export class LevelManager {
 
       const r = Math.hypot(item.pos.x, item.pos.y);
 
-      if (item.pos.z > this.airbornePeak) {
-        this.airbornePeak = item.pos.z;
-      }
-
       const pushingOut = item.pos.x * this.tiltX - item.pos.y * this.tiltY > 0.2;
       const maxR = Math.max(0.45, PAN_INNER_R - item.radius * 0.96);
       const climbingRim = item.detached && this.steepTiltHold >= 0.35 && pushingOut && r > maxR - 0.06;
@@ -702,6 +940,15 @@ export class LevelManager {
 
         if (item.airborne && impact > 1.3) {
           landedThisFrame = true;
+          if (sparkBursts < 3) {
+            sparkBursts += 1;
+            this.callbacks.onSparkBurst(
+              item.pos.x,
+              item.pos.y,
+              item.pos.z,
+              Math.min(1, impact / 9)
+            );
+          }
           if (item.kind === 'egg' && r > PAN_INNER_R - 0.55 && impact > 9.0 && !item.yolkBroken && !item.torn) {
             item.yolkBroken = true;
             item.yolkMesh.scale.set(1.6, 1.4, 0.2);
@@ -746,6 +993,12 @@ export class LevelManager {
         airborneCount += 1;
       }
 
+      if (item.kind === 'fish') {
+        this._updateFishSear(item, step);
+      } else if (this.levelIndex === 2) {
+        this._updateRiceCook(item, step, !item.airborne);
+      }
+
       if (r > maxR && item.pos.z < 0.08 && !climbingRim) {
         const nx = item.pos.x / r;
         const ny = item.pos.y / r;
@@ -761,6 +1014,9 @@ export class LevelManager {
       item.mesh.position.copy(item.pos);
       item.mesh.rotation.copy(item.rot);
     }
+
+    this.debugAirborne = airborneCount;
+    this.debugActive = activeCount;
 
     if (this.levelIndex === 1) {
       this._separateFishChunks();
@@ -785,36 +1041,55 @@ export class LevelManager {
           this._fail('煎糊啦！太久没翻面，点锅柄重来');
           return;
         }
+      } else if (this.levelIndex === 1) {
+        // 第二关：火候 = 仍在煎的鱼块里底面熟度的最大值（已翻面的块不再升温）
+        let maxSear = 0;
+        let golden = 0;
+        let charred = 0;
+        for (const it of this.items) {
+          if (it.dropped) continue;
+          if (this._isFlippedUp(it)) golden += 1;
+          else maxSear = Math.max(maxSear, it.sear);
+          if (it.char >= FISH_CHAR_COUNT_AT) charred += 1;
+        }
+        this.fishGolden = golden;
+        this.fishCharred = charred;
+        this.heatRatio = Math.min(1, maxSear);
+
+        const isWarning = this.heatRatio >= 0.56;
+        this.callbacks.onHeatChange(this.heatRatio, isWarning);
+        if (isWarning && nowMs - this.lastHeatWarnAt > 820) {
+          this.lastHeatWarnAt = nowMs;
+          this.callbacks.onHeatWarnPulse(this.heatRatio);
+        }
       } else {
-        if (this.graceTimer > 0) {
-          this.graceTimer = Math.max(0, this.graceTimer - step);
-        } else if (airborneCount === 0 && activeCount > 0) {
-          const limit = LEVEL_META[this.levelIndex].burnSeconds;
-          if (this.levelIndex === 1) {
-            this.fishSearTime += step;
-            if (!this.fishDetachedNotified && this.fishSearTime >= limit * FISH_UNSTICK_COOK) {
-              this.fishDetachedNotified = true;
-              for (const it of this.items) it.detached = true;
-              this.callbacks.onIngredientDetached('鱼皮煎定型脱锅啦！现在可以颠锅翻面！', this.getHUDState());
-            }
-          }
-          const slideRelief = tiltMag > 0.25 ? 0.68 : 1.0;
-          this.heatTimer += step * slideRelief;
-          this.heatRatio = Math.min(1, this.heatTimer / limit);
-          this._applyScorchTint(this.heatRatio);
+        // 第三关：火候 = 焦糊率 / 最长连续贴锅时长
+        let doneSum = 0;
+        let charred = 0;
+        let maxRest = 0;
+        let active = 0;
+        for (const it of this.items) {
+          if (it.dropped) continue;
+          active += 1;
+          doneSum += it.done;
+          if (it.char >= FISH_CHAR_COUNT_AT) charred += 1;
+          maxRest = Math.max(maxRest, it.restTime);
+        }
+        // 熟度与焦糊率都只按「还在锅里」的米粒算，洒出去的不会拖住出锅
+        const total = Math.max(1, active);
+        this.riceDoneness = doneSum / total;
+        this.riceCharRatio = charred / total;
+        this.riceMaxRest = maxRest;
+        this.heatRatio = Math.min(
+          1,
+          Math.max(this.riceCharRatio / RICE_CHAR_FAIL_RATIO, maxRest / LEVEL_META[2].burnSeconds)
+        );
 
-          const isWarning = this.heatRatio >= 0.56;
-          this.callbacks.onHeatChange(this.heatRatio, isWarning);
-
-          if (isWarning && nowMs - this.lastHeatWarnAt > 820) {
-            this.lastHeatWarnAt = nowMs;
-            this.callbacks.onHeatWarnPulse(this.heatRatio);
-          }
-
-          if (this.heatRatio >= 1) {
-            this._fail('糊锅啦！太久没翻面，点锅柄重来');
-            return;
-          }
+        const isWarning = this.heatRatio >= 0.56;
+        this.callbacks.onHeatChange(this.heatRatio, isWarning);
+        if (isWarning && nowMs - this.lastHeatWarnAt > 820) {
+          this.lastHeatWarnAt = nowMs;
+          this.callbacks.onHeatWarnPulse(this.heatRatio);
         }
       }
 
@@ -872,7 +1147,11 @@ export class LevelManager {
         this._fail('鱼块掉出太多啦，点锅柄重来');
         return;
       }
-      const goldenCount = this.items.filter((it) => !it.dropped && this._isFlippedUp(it)).length;
+      if (this.fishCharred >= FISH_CHAR_FAIL) {
+        this._fail('鱼块煎糊啦！点锅柄重来');
+        return;
+      }
+      const goldenCount = this.fishGolden;
       if (goldenCount > this.prevGoldenFishCount && airborneCount === 0) {
         const gained = (goldenCount - this.prevGoldenFishCount) * 15;
         this.score += gained;
@@ -891,16 +1170,22 @@ export class LevelManager {
         this._fail('蛋炒饭洒太多啦，点锅柄重来');
         return;
       }
-      if (this.validCatchPending && this.airbornePeak > 0.72 && airborneCount < activeCount * 0.25) {
-        this.validCatchPending = false;
-        this.riceTossCount += 1;
-        this.score += 10;
-        this._applyScorchTint(this.heatRatio);
-        this.callbacks.onRiceTossCount(this.riceTossCount, this.getHUDState());
-        if (this.riceTossCount >= this.riceTarget) {
-          this.score += 60;
-          this._clear('粒粒金黄出锅气！三关全通 +60');
-        }
+      if (this.riceCharRatio > RICE_CHAR_FAIL_RATIO) {
+        this._fail('蛋炒饭炒糊啦！点锅柄重来');
+        return;
+      }
+      // 得分跟着熟度走：每熟透 10% +10
+      const milestone = Math.min(10, Math.floor(this.riceDoneness * 10));
+      if (milestone > this.riceMilestone) {
+        const gained = (milestone - this.riceMilestone) * 10;
+        this.riceMilestone = milestone;
+        this.score += gained;
+        this.callbacks.onScoreBonus(gained, this.getHUDState());
+      }
+      this.callbacks.onProgressUpdate(this.getHUDState());
+      if (this.riceDoneness >= RICE_DONE_CLEAR) {
+        this.score += 60;
+        this._clear('粒粒金黄出锅气！三关全通 +60');
       }
     }
   }
@@ -934,20 +1219,18 @@ export class LevelManager {
       };
     }
     if (this.levelIndex === 1) {
-      const golden = this.items.filter((it) => !it.dropped && this._isFlippedUp(it)).length;
-      const ready = this.fishSearTime >= LEVEL_META[1].burnSeconds * FISH_UNSTICK_COOK;
       return {
         bigNumber: '02',
-        subStatus: ready ? `香煎鱼块 ${golden}/9` : '香煎鱼块 · 煎皮定型',
+        subStatus: `香煎鱼块 · 做好 ${this.fishGolden}/9 · 焦糊 ${this.fishCharred}/${FISH_CHAR_FAIL}`,
         score: this.score,
         heatRatio: this.heatRatio,
       };
     }
-    const displayNum =
-      this.riceTossCount > 0 ? String(this.riceTossCount).padStart(2, '0') : '03';
     return {
-      bigNumber: displayNum,
-      subStatus: `蛋炒饭 ${this.riceTossCount}/${this.riceTarget}`,
+      bigNumber: '03',
+      subStatus: `蛋炒饭 · 熟度 ${Math.round(this.riceDoneness * 100)}% · 焦糊 ${Math.round(
+        this.riceCharRatio * 100
+      )}%`,
       score: this.score,
       heatRatio: this.heatRatio,
     };
