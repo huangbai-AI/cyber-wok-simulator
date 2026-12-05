@@ -63,6 +63,69 @@ class SoundEngine {
     this.sizzleGain = gain;
   }
 
+  /** 生蛋/食材下锅滋啦声 */
+  playCrackDrop() {
+    if (!this.ctx || !this.noiseBuffer) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(240, now);
+    osc.frequency.exponentialRampToValueAtTime(92, now + 0.09);
+    g.gain.setValueAtTime(0.14, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+    osc.connect(g);
+    g.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.11);
+    if (this.sizzleGain) {
+      this.sizzleGain.gain.cancelScheduledValues(now);
+      this.sizzleGain.gain.setValueAtTime(0.02, now);
+      this.sizzleGain.gain.linearRampToValueAtTime(0.088, now + 0.04);
+      this.sizzleGain.gain.exponentialRampToValueAtTime(0.016, now + 0.6);
+    }
+    this.vibrate(14);
+  }
+
+  /** 食材定型脱锅轻响 */
+  playUnstick() {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(520, now);
+    osc.frequency.exponentialRampToValueAtTime(760, now + 0.09);
+    g.gain.setValueAtTime(0.08, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+    osc.connect(g);
+    g.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.13);
+    this.vibrate(10);
+  }
+
+  /** 翻早扯碎湿润失败音 */
+  playTearFail() {
+    if (!this.ctx || !this.noiseBuffer) return;
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(900, now);
+    filter.frequency.exponentialRampToValueAtTime(220, now + 0.25);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.22, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+    src.connect(filter);
+    filter.connect(g);
+    g.connect(this.ctx.destination);
+    src.start(now);
+    src.stop(now + 0.3);
+    this.playFail();
+  }
+
   /** 拇指按住木柄凹窝的轻触声 */
   playGrip() {
     if (!this.ctx) return;

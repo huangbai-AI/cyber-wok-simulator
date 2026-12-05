@@ -173,12 +173,35 @@ const levels = new LevelManager(scene, {
     clearTimeout(autoAdvanceTimer);
     victoryOverlay.classList.add('hidden');
     inHeatWarning = false;
+    dangerBgEl.style.opacity = '0';
+    dangerBgEl.classList.remove('pulsing');
+    appEl.classList.remove('danger-mode');
+    syncChromeColor(0);
     syncDots(idx);
     updateHUD(hud, true);
     const meta = LEVEL_META[idx];
     const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
     const tip = isTouch ? meta.hint : `${meta.hint}（拖拽倾斜 · 上滑或空格颠锅）`;
     showToast(tip, '', 3200);
+  },
+  onIngredientDropIn() {
+    sound.playCrackDrop();
+  },
+  onIngredientDetached(msg, hud) {
+    sound.playUnstick();
+    updateHUD(hud, false);
+    if (!inHeatWarning) {
+      showToast(msg, 'good', 2200);
+    }
+  },
+  onStickyHint(msg) {
+    sound.playGrip();
+    showToast(msg, 'warn', 1600);
+  },
+  onEarlyTearFail(msg, hud) {
+    sound.playTearFail();
+    updateHUD(hud, false);
+    showToast(msg, 'warn', 0);
   },
   onProgressUpdate(hud) {
     subStatusEl.textContent = hud.subStatus;
@@ -205,11 +228,14 @@ const levels = new LevelManager(scene, {
     }
   },
   onHeatChange(ratio, isWarning) {
-    // 热度过 0.45 后背景立刻泛红，0.50 以上整屏强红脉动警报并弹出“快糊了！赶紧翻面！”
-    const redAlpha = ratio <= 0.45 ? 0 : Math.min(0.96, ((ratio - 0.45) / 0.45) * 0.96);
+    // 第一关 0.67 起泛红、第二/三关 0.48 起泛红，保证各关警报节奏准确
+    const startRatio = levels.levelIndex === 0 ? 0.67 : 0.48;
+    const span = levels.levelIndex === 0 ? 0.3 : 0.44;
+    const redAlpha =
+      ratio <= startRatio ? 0 : Math.min(0.96, ((ratio - startRatio) / span) * 0.96);
     dangerBgEl.style.opacity = redAlpha.toFixed(3);
     dangerBgEl.classList.toggle('pulsing', isWarning);
-    appEl.classList.toggle('danger-mode', ratio >= 0.56);
+    appEl.classList.toggle('danger-mode', redAlpha >= 0.35);
     syncChromeColor(redAlpha);
 
     if (isWarning && !inHeatWarning) {
