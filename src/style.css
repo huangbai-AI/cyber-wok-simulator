@@ -184,7 +184,8 @@ body {
   background: rgba(255, 255, 255, 0.34);
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
-  pointer-events: auto;
+  /* 整条不拦触摸：它盖在木柄下段上，必须让按压穿透到 handle-zone 才能颠勺 */
+  pointer-events: none;
   transition: background 0.2s ease, color 0.2s ease;
 }
 

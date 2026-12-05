@@ -17,6 +17,7 @@ export class WokInputController {
     this.motionReady = false;
     this.permissionInFlight = false;
     this.hasOrientationEvent = false;
+    this.hasMotionEvent = false;
     this.lastTossTime = 0;
     this.sensorReadyAt = 0;
 
@@ -203,6 +204,23 @@ export class WokInputController {
       });
   }
 
+  /**
+   * 体感是否真的在出数据：授权通过但 1.5 秒内一个方向/动作事件都没收到，
+   * 说明当前浏览器（常见于 App 内置 WebView）根本拿不到陀螺仪，需要明确告诉用户。
+   */
+  _scheduleSensorLivenessCheck() {
+    setTimeout(() => {
+      // 桌面浏览器本来就没有陀螺仪，不打扰用键鼠/键盘玩的用户
+      const isTouch =
+        (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ||
+        navigator.maxTouchPoints > 0;
+      if (!isTouch) return;
+      if (!this.hasOrientationEvent && !this.hasMotionEvent) {
+        this.onPermissionStatus('noevents');
+      }
+    }, 1500);
+  }
+
   _startSensors() {
     if (this.motionReady) return;
     this.motionReady = true;
@@ -212,6 +230,7 @@ export class WokInputController {
     this.prevRawY = null;
     this.prevLinZ = null;
     this.sensorReadyAt = performance.now() + 280;
+    this._scheduleSensorLivenessCheck();
 
     // 1. 实时方向角：首帧自动以当前平放/握持姿态归零 + 4° 防抖死区
     window.addEventListener(
@@ -248,6 +267,10 @@ export class WokInputController {
         const lin = e.acceleration;
         const grav = e.accelerationIncludingGravity;
         const rot = e.rotationRate;
+        // 只有真的带数据才算「体感在出数」（部分 WebView 会推空事件）
+        if ((grav && grav.x != null) || (lin && (lin.z != null || lin.y != null))) {
+          this.hasMotionEvent = true;
+        }
 
         if (grav && grav.x != null && grav.y != null) {
           this.lastGravX = grav.x;

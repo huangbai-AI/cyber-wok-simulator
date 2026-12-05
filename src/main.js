@@ -251,6 +251,20 @@ const levels = new LevelManager(scene, {
     sound.playGrip();
     showToast(msg, 'warn', 1600);
   },
+  onCrustFormed(hud) {
+    sound.playUnstick();
+    updateHUD(hud, false);
+    if (!inHeatWarning) {
+      showToast('煎出锅巴啦！粘成一片，可以整个翻——但再煎下去会整片糊', 'good', 2600);
+    }
+  },
+  onCrustFlipDud(msg, hud) {
+    sound.playGrip();
+    updateHUD(hud, false);
+    if (!inHeatWarning) {
+      showToast(msg, 'warn', 1800);
+    }
+  },
   onEarlyTearFail(msg, hud) {
     sound.playTearFail();
     updateHUD(hud, false);
@@ -382,7 +396,17 @@ const input = new WokInputController(handleZone, {
     if (status === 'granted') {
       showToast('已按当前握姿自动校准：倾斜滑菜、抬腕颠锅', 'good', 2200);
     } else if (status === 'denied') {
-      showToast('未开体感：左右拖木柄滑菜，上滑颠锅', '', 2600);
+      showToast(
+        '体感没授权：iOS 请到「设置 → Safari → 动作与方向访问」打开，再刷新页面',
+        'warn',
+        4200
+      );
+    } else if (status === 'noevents') {
+      showToast(
+        '体感没开：当前浏览器拿不到陀螺仪，请用 Safari / Chrome 打开；现在可拖木柄滑菜、上滑颠锅',
+        'warn',
+        5200
+      );
     }
   },
 });
@@ -514,6 +538,14 @@ window.__WOK_APP__ = {
     active: levels.debugActive ?? null,
     dangerBgOpacity: dangerBgEl.style.opacity,
     eggPos: levels.items[0] ? { x: Number(levels.items[0].pos.x.toFixed(2)), y: Number(levels.items[0].pos.y.toFixed(2)) } : null,
+    debug: {
+      crustGroups: levels.crustGroups.length,
+      crustPairs: levels.crustPairs.length,
+      flippedUp: levels.items.filter((it) => !it.dropped && levels._isFlippedUp(it)).length,
+      sear: levels.items.map((it) => Number((it.sear || 0).toFixed(2))),
+      rotX: levels.items.map((it) => Number(it.rot.x.toFixed(2))),
+      airborneFlags: levels.items.map((it) => it.airborne),
+    },
     hud: levels.getHUDState(),
   }),
 };

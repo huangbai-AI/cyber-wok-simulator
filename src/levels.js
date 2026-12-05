@@ -50,26 +50,26 @@ export const LEVEL_META = [
   {
     id: 3,
     code: '04',
-    name: '干煎豆腐',
-    hint: '豆腐易碎：轻颠翻面，两面都要煎到金黄',
-    burnSeconds: 8.0,
-    dropPenalty: 20,
-  },
-  {
-    id: 4,
-    code: '05',
     name: '香煎小黄鱼',
     hint: '整条鱼身长、容易甩飞：轻颠翻面，掉两条就失败',
     burnSeconds: 10,
     dropPenalty: 40,
   },
   {
-    id: 5,
-    code: '06',
+    id: 4,
+    code: '05',
     name: '葱香蛋饼',
-    hint: '蛋饼要先煎定型再翻，翻早会破，四张都要煎好',
+    hint: '蛋饼要先煎定型再翻，翻早会破，六张都要煎好',
     burnSeconds: 7.6,
     dropPenalty: 30,
+  },
+  {
+    id: 5,
+    code: '06',
+    name: '干煎豆腐',
+    hint: '豆腐易碎：轻颠翻面，两面都要煎到金黄',
+    burnSeconds: 8.0,
+    dropPenalty: 20,
   },
 ];
 
@@ -77,9 +77,13 @@ export const LEVEL_META = [
  * 块状食材关卡（第二关鱼块 + 第四/五/六关）的差异化参数。
  * 同一套「粘锅 → 定型脱锅 → 翻面 → 按块火候」机制，靠这张表做出不同难点：
  * - fish：单面金黄即可，翻面率跟力度挂钩
+ * - croaker：鱼身长易甩飞，条数多，翻面率整体偏低
+ * - pancake：粘得久、翻早会破，块数多但每张都要煎好
  * - tofu：必须轻颠（重颠直接碎），且两面都要煎到金黄
- * - croaker：鱼身长易甩飞，掉一条就失败，翻面率整体偏低
- * - pancake：粘得久、翻早会破，块数少但每块都要煎好
+ *
+ * 锅巴（bond）：同一面煎到 bondAt 之后，挨着的食材会粘成一整片，
+ * 之后只能整片一起翻（成功率 bondFlipOk），翻过去片里每块都算做好；
+ * 代价是整片一起糊——片里有一块焦了，整片都计入焦糊。
  */
 export const CHUNK_LEVELS = {
   1: {
@@ -99,6 +103,8 @@ export const CHUNK_LEVELS = {
     breakPower: 0,
     breakOnEarly: false,
     breakFail: 0,
+    bondAt: 0.56,
+    bondFlipOk: 0.96,
     perGolden: 15,
     clearBonus: 60,
     unit: '块',
@@ -110,6 +116,65 @@ export const CHUNK_LEVELS = {
     failBreak: null,
   },
   3: {
+    kind: 'croaker',
+    preGolden: 0,
+    burnSeconds: 10,
+    maxDrops: 2,
+    unstickCook: 0.36,
+    charStart: 0.85,
+    charCountAt: 0.6,
+    charFail: 3,
+    goldenClear: 8,
+    needBothSides: false,
+    goldenAt: 0,
+    flipOk: { light: 0.76, mid: 0.6, heavy: 0.4 },
+    flipBack: { light: 0.1, mid: 0.2, heavy: 0.4 },
+    breakPower: 0,
+    breakOnEarly: false,
+    breakFail: 0,
+    bondAt: 0.62,
+    bondFlipOk: 0.95,
+    perGolden: 25,
+    clearBonus: 100,
+    unit: '条',
+    stickyHint: '鱼皮还粘锅，先煎定型再翻！',
+    detachHint: '小黄鱼定型脱锅啦！轻颠翻面，别甩出锅',
+    clearText: (n) => `金黄酥脆！${n} 条小黄鱼出锅`,
+    failDrop: (n, max) => `小黄鱼掉出 ${n} 条啦（最多掉 ${max} 条）· 鱼身长，颠轻一点、别甩太歪`,
+    failChar: (n) => `小黄鱼煎糊 ${n} 条啦 · 没翻过来的鱼会一直煎，红屏报警前就要翻面`,
+    failBreak: null,
+  },
+  4: {
+    kind: 'pancake',
+    preGolden: 0,
+    burnSeconds: 7.6,
+    maxDrops: 2,
+    unstickCook: 0.5,
+    charStart: 0.82,
+    charCountAt: 0.6,
+    charFail: 3,
+    goldenClear: 6,
+    needBothSides: false,
+    goldenAt: 0,
+    flipOk: { light: 0.85, mid: 0.7, heavy: 0.5 },
+    flipBack: { light: 0.05, mid: 0.12, heavy: 0.3 },
+    breakPower: 0,
+    breakOnEarly: true,
+    breakFail: 3,
+    bondAt: 0.55,
+    crustScale: 1.36,
+    bondFlipOk: 0.95,
+    perGolden: 30,
+    clearBonus: 120,
+    unit: '张',
+    stickyHint: '蛋饼还没定型，翻早会破！',
+    detachHint: '蛋饼定型脱锅啦！趁没糊赶紧翻，六张都要煎好',
+    clearText: (n) => `葱香四溢！${n} 张蛋饼煎好`,
+    failDrop: (n, max) => `蛋饼掉出 ${n} 张啦（最多掉 ${max} 张）· 颠轻一点`,
+    failChar: (n) => `蛋饼煎糊 ${n} 张啦 · 没翻过来的饼会一直煎，红屏报警前就要翻面`,
+    failBreak: (n) => `蛋饼翻破 ${n} 张啦 · 等边缘定型再翻`,
+  },
+  5: {
     kind: 'tofu',
     preGolden: 0,
     burnSeconds: 8.0,
@@ -126,6 +191,8 @@ export const CHUNK_LEVELS = {
     breakPower: 1.15,
     breakOnEarly: false,
     breakFail: 3,
+    bondAt: 0.58,
+    bondFlipOk: 0.96,
     perGolden: 20,
     clearBonus: 80,
     unit: '块',
@@ -136,63 +203,10 @@ export const CHUNK_LEVELS = {
     failChar: (n) => `豆腐煎糊 ${n} 块啦 · 两面都要煎，别在一面停太久`,
     failBreak: (n) => `豆腐颠碎 ${n} 块啦 · 豆腐易碎，只能轻颠（力度别超过六成）`,
   },
-  4: {
-    kind: 'croaker',
-    preGolden: 0,
-    burnSeconds: 10,
-    maxDrops: 1,
-    unstickCook: 0.36,
-    charStart: 0.85,
-    charCountAt: 0.6,
-    charFail: 2,
-    goldenClear: 5,
-    needBothSides: false,
-    goldenAt: 0,
-    flipOk: { light: 0.76, mid: 0.6, heavy: 0.4 },
-    flipBack: { light: 0.1, mid: 0.2, heavy: 0.4 },
-    breakPower: 0,
-    breakOnEarly: false,
-    breakFail: 0,
-    perGolden: 25,
-    clearBonus: 100,
-    unit: '条',
-    stickyHint: '鱼皮还粘锅，先煎定型再翻！',
-    detachHint: '小黄鱼定型脱锅啦！轻颠翻面，别甩出锅',
-    clearText: (n) => `金黄酥脆！${n} 条小黄鱼出锅`,
-    failDrop: (n, max) => `小黄鱼掉出 ${n} 条啦（最多掉 ${max} 条）· 鱼身长，颠轻一点、别甩太歪`,
-    failChar: (n) => `小黄鱼煎糊 ${n} 条啦 · 没翻过来的鱼会一直煎，红屏报警前就要翻面`,
-    failBreak: null,
-  },
-  5: {
-    kind: 'pancake',
-    preGolden: 0,
-    burnSeconds: 7.6,
-    maxDrops: 1,
-    unstickCook: 0.5,
-    charStart: 0.82,
-    charCountAt: 0.6,
-    charFail: 2,
-    goldenClear: 4,
-    needBothSides: false,
-    goldenAt: 0,
-    flipOk: { light: 0.85, mid: 0.7, heavy: 0.5 },
-    flipBack: { light: 0.05, mid: 0.12, heavy: 0.3 },
-    breakPower: 0,
-    breakOnEarly: true,
-    breakFail: 2,
-    perGolden: 30,
-    clearBonus: 120,
-    unit: '张',
-    stickyHint: '蛋饼还没定型，翻早会破！',
-    detachHint: '蛋饼定型脱锅啦！趁没糊赶紧翻，四张都要煎好',
-    clearText: (n) => `葱香四溢！${n} 张蛋饼煎好`,
-    failDrop: (n, max) => `蛋饼掉出 ${n} 张啦（最多掉 ${max} 张）· 颠轻一点`,
-    failChar: (n) => `蛋饼煎糊 ${n} 张啦 · 没翻过来的饼会一直煎，红屏报警前就要翻面`,
-    failBreak: (n) => `蛋饼翻破 ${n} 张啦 · 等边缘定型再翻`,
-  },
 };
 
 const GRAVITY = -17.6;
+
 
 /**
  * 蛋液流动度：前期稀（更爱流）、后期稠（临近凝固迅速变稠），不再是线性。
@@ -652,22 +666,24 @@ const CHUNK_LAYOUTS = {
     return out.map(([x, y]) => [x, y, (Math.random() - 0.5) * 0.9]);
   },
   croaker() {
+    // 8 条：中间 1 条 + 外圈 7 条首尾相接（挨得近，方便煎出锅巴）
     const out = [[0, 0]];
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2 + 0.35;
-      out.push([Math.cos(a) * 1.15, Math.sin(a) * 1.15]);
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2 + 0.35;
+      out.push([Math.cos(a) * 1.16, Math.sin(a) * 1.16]);
     }
     return out.map(([x, y], i) => [
       x,
       y,
-      i === 0 ? 0.4 : Math.atan2(y, x) + Math.PI * 0.5 + (Math.random() - 0.5) * 0.3,
+      i === 0 ? 0.4 : Math.atan2(y, x) + Math.PI * 0.5 + (Math.random() - 0.5) * 0.25,
     ]);
   },
   pancake() {
+    // 6 张围一圈，饼边几乎相碰
     const out = [];
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2 + 0.5;
-      out.push([Math.cos(a) * 0.85, Math.sin(a) * 0.85]);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + 0.5;
+      out.push([Math.cos(a) * 1.02, Math.sin(a) * 1.02]);
     }
     return out.map(([x, y]) => [x, y, Math.random() * Math.PI]);
   },
@@ -717,12 +733,16 @@ export class LevelManager {
     this.riceMilestone = 0;
     this.chunkCfg = null;
     this.chunkBroken = 0;
+    this.crustGroups = [];
+    this.crustPairs = [];
+    this.crustNotified = false;
 
     this._tmpUp = new THREE.Vector3();
     this._tmpQuat = new THREE.Quaternion();
     this._tmpV3 = new THREE.Vector3();
     this._charColor = new THREE.Color(0x3a2012);
     this._goldColor = new THREE.Color(0xf0b445);
+    this._crustBaseColor = new THREE.Color(0xc98a2e);
     this._yolkChar = new THREE.Color(0x52250a);
     this._tmpColor = new THREE.Color();
   }
@@ -760,6 +780,9 @@ export class LevelManager {
     }
     this.items = [];
     this.clumps = [];
+    this.crustGroups = [];
+    this.crustPairs = [];
+    this.crustNotified = false;
 
     if (index === 0) {
       this._spawnEggLevel();
@@ -832,6 +855,9 @@ export class LevelManager {
         sear: preGolden ? 0.5 : 0,
         searBack: 0,
         char: 0,
+        restTime: 0,
+        crust: null,
+        bondedWith: new Set(),
         torn: false,
         broken: false,
         detached: preGolden,
@@ -1025,9 +1051,46 @@ export class LevelManager {
       const tier = p < 0.7 ? 'light' : p > 1.1 ? 'heavy' : 'mid';
       const flipOk = cfg.flipOk[tier];
       const flipBack = cfg.flipBack[tier];
+
+      // 锅巴片：整片共用一次翻面判定、同样的起跳速度与自旋，翻过去片里每块都算做好
+      let crustDud = false;
+      for (const group of this.crustGroups) {
+        const members = group.members.filter((m) => !m.dropped);
+        if (members.length === 0) continue;
+        const anyRawDown = members.some((m) => !this._isFlippedUp(m));
+        const willFlip = anyRawDown
+          ? Math.random() < (cfg.bondFlipOk ?? 0.95)
+          : Math.random() < 0.06;
+        if (anyRawDown && !willFlip) crustDud = true;
+        let cx = 0;
+        let cy = 0;
+        for (const m of members) {
+          cx += m.pos.x;
+          cy += m.pos.y;
+        }
+        cx /= members.length;
+        cy /= members.length;
+        const vz = 5.0 + p * 3.6 + (Math.random() - 0.5) * 0.5;
+        const pullIn = p > 1.24 ? -0.45 : 0.36;
+        const airTime = (2 * vz) / Math.abs(GRAVITY);
+        const baseSpin = Math.PI / Math.max(0.42, airTime);
+        const spin = willFlip ? baseSpin * (0.98 + Math.random() * 0.16) : baseSpin * 0.3;
+        for (const m of members) {
+          m.vel.z = vz;
+          m.vel.x += -cx * pullIn + dirX * (1.6 + p * 1.4) + (Math.random() - 0.5) * 0.3;
+          m.vel.y += -cy * pullIn + (p > 1.24 ? 2.4 : 0.25) + (Math.random() - 0.5) * 0.3;
+          m.angVel.set(spin, (Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 0.8);
+          m.airborne = true;
+        }
+      }
+
+      if (crustDud && this.callbacks.onCrustFlipDud) {
+        this.callbacks.onCrustFlipDud('锅巴太沉，没翻过来——再颠一次！', this.getHUDState());
+      }
+
       let stuckCount = 0;
       for (const item of this.items) {
-        if (item.dropped) continue;
+        if (item.dropped || item.crust) continue;
         const rawSideDown = !this._isFlippedUp(item);
         const ready = item.sear >= cfg.unstickCook;
 
@@ -1120,12 +1183,195 @@ export class LevelManager {
     return this._tmpUp.z < -0.35;
   }
 
+  /** 当前朝下那一面的熟度（豆腐翻面后看背面，其它关卡翻面后熟度冻结） */
+  _downSideSear(item) {
+    const cfg = this.chunkCfg;
+    if (!cfg) return item.sear;
+    if (!cfg.needBothSides) return item.sear;
+    return this._isFlippedUp(item) ? item.searBack : item.sear;
+  }
+
+  /** 锅巴：把两块粘成一片（同一组），并给每块食材垫上一圈焦黄锅巴底 */
+  _bondPair(a, b) {
+    let group = a.crust || b.crust;
+    if (!group) {
+      group = { members: [], flippedUp: false };
+      this.crustGroups.push(group);
+    }
+    for (const m of [a, b]) {
+      if (m.crust === group) continue;
+      if (m.crust) {
+        const old = m.crust;
+        for (const om of old.members) {
+          om.crust = group;
+          group.members.push(om);
+        }
+        const idx = this.crustGroups.indexOf(old);
+        if (idx >= 0) this.crustGroups.splice(idx, 1);
+      } else {
+        m.crust = group;
+        group.members.push(m);
+      }
+    }
+    for (const m of [a, b]) {
+      if (!m.crustDisc) m.crustDisc = this._makeCrustDisc(m);
+    }
+    a.bondedWith.add(b);
+    b.bondedWith.add(a);
+    const rest = Math.hypot(a.pos.x - b.pos.x, a.pos.y - b.pos.y);
+    this.crustPairs.push({ a, b, rest });
+    if (!this.crustNotified) {
+      this.crustNotified = true;
+      this.callbacks.onCrustFormed(this.getHUDState());
+    }
+  }
+
+  /** 锅巴底：挂在食材自身网格底下，跟着食材一起翻面；粘住后相邻的锅巴底连成一整片 */
+  _makeCrustDisc(item) {
+    // 外圈焦边 + 内圈金黄，边缘做成不规则的脆边
+    const rimMat = new THREE.MeshStandardMaterial({
+      color: 0x7a4212,
+      roughness: 1,
+      metalness: 0,
+      transparent: true,
+      opacity: 0.9,
+      side: THREE.DoubleSide,
+    });
+    const coreMat = new THREE.MeshStandardMaterial({
+      color: this._crustBaseColor.clone(),
+      roughness: 0.95,
+      metalness: 0,
+      transparent: true,
+      opacity: 0.95,
+      side: THREE.DoubleSide,
+    });
+    const rim = new THREE.Mesh(this._crustShape(1.0, 0.16), rimMat);
+    const disc = new THREE.Mesh(this._crustShape(0.8, 0.12), coreMat);
+    disc.position.z = 0.004;
+    disc.receiveShadow = true;
+    rim.add(disc);
+    const cs = this.chunkCfg?.crustScale ?? 1.18;
+    rim.scale.set(item.radius * cs, item.radius * cs, 1);
+    rim.position.set(0, 0, -(item.halfH + 0.006));
+    rim.receiveShadow = true;
+    item.mesh.add(rim);
+    item.crustRim = rim;
+    return disc;
+  }
+
+  /** 不规则脆边圆片（XY 平面），半径 1 附近随机抖动 */
+  _crustShape(scale, jitter) {
+    const segs = 26;
+    const pos = [0, 0, 0];
+    for (let i = 0; i < segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      const r = scale * (1 - jitter + Math.random() * jitter * 2);
+      pos.push(Math.cos(a) * r, Math.sin(a) * r, 0);
+    }
+    const idx = [];
+    for (let i = 0; i < segs; i++) {
+      idx.push(0, 1 + i, 1 + ((i + 1) % segs));
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    return geo;
+  }
+
+  /** 每帧：找新的粘连对 → 把已粘连的食材拉回原间距并同步速度 → 更新锅巴片网格与朝向 */
+  _updateCrustBonds(step) {
+    const cfg = this.chunkCfg;
+    if (!cfg || !cfg.bondAt) return;
+    const items = this.items;
+
+    for (let i = 0; i < items.length; i++) {
+      const a = items[i];
+      if (a.dropped || a.airborne || a.bondedWith.size >= 3) continue;
+      for (let j = i + 1; j < items.length; j++) {
+        const b = items[j];
+        if (b.dropped || b.airborne || a.bondedWith.has(b)) continue;
+        if (this._isFlippedUp(a) !== this._isFlippedUp(b)) continue;
+        if (this._downSideSear(a) < cfg.bondAt || this._downSideSear(b) < cfg.bondAt) continue;
+        if ((a.restTime || 0) < 0.5 || (b.restTime || 0) < 0.5) continue;
+        const d = Math.hypot(a.pos.x - b.pos.x, a.pos.y - b.pos.y);
+        if (d > a.radius + b.radius + 0.24) continue;
+        this._bondPair(a, b);
+      }
+    }
+
+    for (const pair of this.crustPairs) {
+      const { a, b } = pair;
+      if (a.dropped || b.dropped) continue;
+      // 空中不约束：锅底是碗形，空中把两块往一起拉会让它们提前"落地"、自旋被吃掉
+      if (a.airborne || b.airborne) continue;
+      const dx = b.pos.x - a.pos.x;
+      const dy = b.pos.y - a.pos.y;
+      const d = Math.hypot(dx, dy) || 1e-4;
+      const diff = (d - pair.rest) * 0.25;
+      if (Math.abs(diff) > 1e-4) {
+        const nx = dx / d;
+        const ny = dy / d;
+        a.pos.x += nx * diff;
+        a.pos.y += ny * diff;
+        b.pos.x -= nx * diff;
+        b.pos.y -= ny * diff;
+      }
+      const vx = (a.vel.x + b.vel.x) * 0.5;
+      const vy = (a.vel.y + b.vel.y) * 0.5;
+      a.vel.x = vx;
+      a.vel.y = vy;
+      b.vel.x = vx;
+      b.vel.y = vy;
+    }
+
+    for (const group of this.crustGroups) {
+      const alive = group.members.filter((m) => !m.dropped);
+      if (alive.length === 0) continue;
+      if (alive.some((m) => m.airborne)) continue;
+      group.flippedUp = alive.some((m) => this._isFlippedUp(m));
+    }
+
+    this._updateCrustMeshes();
+  }
+
+  _updateCrustMeshes() {
+    for (const item of this.items) {
+      const disc = item.crustDisc;
+      if (!disc) continue;
+      if (item.dropped) {
+        disc.visible = false;
+        if (item.crustRim) item.crustRim.visible = false;
+        continue;
+      }
+      // 翻面后锅巴底朝上会盖住食材本身，隐藏掉（食材自己的焦黄面已经说明问题了）
+      const up = this._isFlippedUp(item);
+      if (item.crustRim) item.crustRim.visible = !up;
+      disc.visible = !up;
+      const charT = Math.min(1, (item.char || 0) * 1.35);
+      disc.material.color.copy(this._crustBaseColor).lerp(this._charColor, charT);
+      if (item.crustRim) {
+        item.crustRim.material.color.setHex(0x7a4212).lerp(this._charColor, charT);
+      }
+    }
+  }
+
+  /** 已粘成锅巴的食材数量（HUD 用） */
+  _crustCount() {
+    let n = 0;
+    for (const it of this.items) {
+      if (!it.dropped && it.crust) n += 1;
+    }
+    return n;
+  }
+
   /** 块状食材：每块独立的底面熟度、焦色与脱锅（参数来自 CHUNK_LEVELS） */
   _updateChunkSear(item, step) {
     const cfg = this.chunkCfg;
     if (!cfg) return;
     const resting = !item.airborne;
     const rawSideDown = !this._isFlippedUp(item);
+    item.restTime = resting ? (item.restTime || 0) + step : 0;
     if (resting) {
       if (rawSideDown) {
         item.sear = Math.min(1.3, item.sear + step / cfg.burnSeconds);
@@ -1163,6 +1409,8 @@ export class LevelManager {
     if (cfg.needBothSides) {
       return item.sear >= cfg.goldenAt && item.searBack >= cfg.goldenAt;
     }
+    // 锅巴片：整片翻过去后，片里每块都算做好
+    if (item.crust && item.crust.flippedUp) return true;
     return this._isFlippedUp(item);
   }
 
@@ -1306,6 +1554,10 @@ export class LevelManager {
 
     if (this.levelIndex === 2) {
       this._updateClumps(step, nowMs);
+    }
+
+    if (this.chunkCfg) {
+      this._updateCrustBonds(step);
     }
 
     for (const item of this.items) {
@@ -1563,6 +1815,7 @@ export class LevelManager {
         let maxSear = 0;
         let golden = 0;
         let charred = 0;
+        const charredGroups = new Set();
         for (const it of this.items) {
           if (it.dropped) continue;
           if (this._isChunkGolden(it)) {
@@ -1570,7 +1823,19 @@ export class LevelManager {
           } else {
             maxSear = Math.max(maxSear, it.sear, cfg.needBothSides ? it.searBack : 0);
           }
-          if (it.char >= cfg.charCountAt) charred += 1;
+          // 锅巴片：片里有一块焦了，整片都计入焦糊
+          if (it.char >= cfg.charCountAt) {
+            if (it.crust) {
+              if (!charredGroups.has(it.crust)) {
+                charredGroups.add(it.crust);
+                for (const m of it.crust.members) {
+                  if (!m.dropped) charred += 1;
+                }
+              }
+            } else {
+              charred += 1;
+            }
+          }
         }
         this.fishGolden = golden;
         this.fishCharred = charred;
@@ -1630,6 +1895,8 @@ export class LevelManager {
         const dz = b.pos.z - a.pos.z;
         const dist = Math.hypot(dx, dy, dz);
         const minDist = (a.radius + b.radius) * 0.84;
+        // 已经粘成锅巴的两块不再互相推开，否则会把整片扯散
+        if (a.bondedWith && a.bondedWith.has(b)) continue;
         if (dist > 0.0001 && dist < minDist) {
           const push = (minDist - dist) * 0.35;
           const nx = dx / dist;
@@ -1768,9 +2035,10 @@ export class LevelManager {
     if (this.chunkCfg) {
       const cfg = this.chunkCfg;
       const broken = cfg.breakFail > 0 && this.chunkBroken > 0 ? ` · 碎 ${this.chunkBroken}/${cfg.breakFail}` : '';
+      const crust = this._crustCount() > 0 ? ` · 锅巴 ${this._crustCount()}` : '';
       return {
         bigNumber: LEVEL_META[this.levelIndex].code,
-        subStatus: `${LEVEL_META[this.levelIndex].name} · 做好 ${this.fishGolden}/${this.items.length} 需≥${cfg.goldenClear} · 焦糊 ${this.fishCharred}/${cfg.charFail}${broken}`,
+        subStatus: `${LEVEL_META[this.levelIndex].name} · 做好 ${this.fishGolden}/${this.items.length} 需≥${cfg.goldenClear} · 焦糊 ${this.fishCharred}/${cfg.charFail}${broken}${crust}`,
         score: this.score,
         heatRatio: this.heatRatio,
       };
