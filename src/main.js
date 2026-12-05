@@ -17,6 +17,7 @@ const scoreBadgeEl = document.getElementById('score-badge');
 const calibrateBtn = document.getElementById('calibrate-btn');
 const floatLayerEl = document.getElementById('float-layer');
 const toastEl = document.getElementById('toast');
+const bottomBarEl = document.getElementById('bottom-bar');
 const handleZone = document.getElementById('handle-zone');
 const dots = Array.from(document.querySelectorAll('.dot'));
 const victoryOverlay = document.getElementById('victory-overlay');
@@ -136,22 +137,35 @@ function tintBigNumber(ratio) {
   const key = String(hue);
   if (key === lastNumberTint) return;
   lastNumberTint = key;
-  const layers = [1, 2, 3, 4, 5]
+  const layers = [1, 2, 3]
     .map((i) => `0 ${i}px 0 hsl(${hue}, 72%, ${52 - i * 6}%)`)
     .join(', ');
   counterEl.style.color = `hsl(${hue}, 78%, 52%)`;
-  counterEl.style.textShadow = `${layers}, 0 10px 18px rgba(58, 86, 48, 0.24), 0 2px 4px rgba(58, 86, 48, 0.14)`;
+  counterEl.style.textShadow = `${layers}, 0 6px 12px rgba(58, 86, 48, 0.22), 0 1px 3px rgba(58, 86, 48, 0.14)`;
 }
 
+/**
+ * 底部唯一信息条的显示规则：
+ * - 有提示消息（引导 / 脱锅 / 翻早 / 快糊了 / 失败 / 过关）→ 整条显示消息，进度条让位
+ * - 消息到期或被清除 → 回到关卡进度（做好 x/y · 焦糊 · 得分 · 校准）
+ * - duration = 0 的消息（失败、快糊了）常驻，直到下一条消息或手动清除
+ */
 function showToast(text, type = '', duration = 2600) {
   toastEl.textContent = text;
   toastEl.className = `toast visible ${type}`.trim();
+  bottomBarEl.classList.add('msg');
   clearTimeout(toastTimer);
   if (duration > 0) {
     toastTimer = setTimeout(() => {
-      toastEl.classList.remove('visible');
+      hideToast();
     }, duration);
   }
+}
+
+function hideToast() {
+  clearTimeout(toastTimer);
+  toastEl.classList.remove('visible', 'danger');
+  bottomBarEl.classList.remove('msg');
 }
 
 function updateHUD(hud, pop = false) {
@@ -288,7 +302,7 @@ const levels = new LevelManager(scene, {
       showToast('快糊了！赶紧翻面！', 'danger', 0);
     } else if (!isWarning && inHeatWarning) {
       inHeatWarning = false;
-      toastEl.classList.remove('visible', 'danger');
+      hideToast();
     }
   },
   onHeatWarnPulse() {

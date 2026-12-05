@@ -69,24 +69,20 @@ body {
   touch-action: none;
 }
 
-/* 顶部极简立体纯白数字（还原 3D 玩具风定稿） */
+/* 左上角极简立体纯白数字 + 关卡点（参考设计稿：01 ···） */
 .hud-top {
   position: fixed;
-  top: max(14px, env(safe-area-inset-top, 14px));
-  left: 50%;
-  transform: translateX(-50%);
+  top: max(12px, env(safe-area-inset-top, 12px));
+  left: max(14px, env(safe-area-inset-left, 14px));
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   z-index: 20;
   pointer-events: none;
-  width: 100%;
-  padding: 0 16px;
 }
 
 .puffy-number {
-  font-size: clamp(50px, 13vw, 72px);
+  font-size: clamp(24px, 6.4vw, 32px);
   font-weight: 900;
   line-height: 1;
   letter-spacing: 0.02em;
@@ -96,32 +92,30 @@ body {
     0 1px 0 #f4f7f2,
     0 2px 0 #e6ede3,
     0 3px 0 #d7e2d3,
-    0 4px 0 #c6d5c1,
-    0 5px 0 #b3c7ad,
-    0 10px 18px rgba(58, 86, 48, 0.24),
-    0 2px 4px rgba(58, 86, 48, 0.14);
+    0 6px 12px rgba(58, 86, 48, 0.22),
+    0 1px 3px rgba(58, 86, 48, 0.14);
   transition: transform 0.16s cubic-bezier(0.22, 1.4, 0.36, 1);
   will-change: transform;
 }
 
 .puffy-number.pop {
-  transform: scale(1.18) translateY(-4px);
+  transform: scale(1.18);
 }
 
 .level-dots {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 6px;
   pointer-events: auto;
-  padding: 4px 10px;
+  padding: 2px 4px;
 }
 
 .dot {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
   border-radius: 999px;
   border: none;
-  background: rgba(255, 255, 255, 0.45);
+  background: rgba(255, 255, 255, 0.5);
   box-shadow: 0 1px 3px rgba(58, 86, 48, 0.18);
   cursor: pointer;
   transition: all 0.22s cubic-bezier(0.22, 1.4, 0.36, 1);
@@ -129,7 +123,7 @@ body {
 }
 
 .dot.active {
-  width: 22px;
+  width: 16px;
   background: #ffffff;
   box-shadow: 0 2px 6px rgba(58, 86, 48, 0.22);
 }
@@ -138,12 +132,55 @@ body {
   background: #ffd75e;
 }
 
-.status-row {
-  display: inline-flex;
+/* 底部唯一信息条：平时 = 关卡进度 + 校准；有消息时整条换成消息 */
+.bottom-bar {
+  position: fixed;
+  bottom: max(18px, env(safe-area-inset-bottom, 18px));
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100vw - 28px);
+  display: flex;
+  justify-content: center;
+  z-index: 25;
+  pointer-events: none;
+}
+
+.bottom-bar > * {
+  animation: barFadeIn 0.18s ease both;
+}
+
+@keyframes barFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.bottom-bar .toast {
+  display: none;
+}
+
+.bottom-bar.msg .toast {
+  display: block;
+}
+
+.bottom-bar.msg .status-line {
+  display: none;
+}
+
+.status-line {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  padding: 3px 6px 3px 12px;
-  border-radius: 999px;
+  justify-content: center;
+  gap: 3px 6px;
+  padding: 5px 6px 5px 12px;
+  border-radius: 18px;
   background: rgba(255, 255, 255, 0.34);
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
@@ -191,7 +228,7 @@ body {
   transform: scale(1.14);
 }
 
-#app.danger-mode .status-row {
+#app.danger-mode .status-line {
   background: rgba(255, 255, 255, 0.88);
 }
 
@@ -255,13 +292,9 @@ body {
   }
 }
 
-/* 极简底部浮层提示 */
+/* 底部提示消息（与进度条共用同一个位置，二选一显示） */
 .toast {
-  position: fixed;
-  bottom: max(22px, env(safe-area-inset-bottom, 22px));
-  left: 50%;
-  transform: translateX(-50%) translateY(8px);
-  max-width: calc(100vw - 32px);
+  max-width: calc(100vw - 28px);
   padding: 9px 18px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.88);
@@ -273,17 +306,8 @@ body {
   line-height: 1.35;
   letter-spacing: 0.02em;
   box-shadow: 0 6px 20px rgba(48, 76, 40, 0.16);
-  opacity: 0;
-  pointer-events: none;
-  z-index: 25;
   text-align: center;
   white-space: normal;
-  transition: opacity 0.22s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.toast.visible {
-  opacity: 1;
-  transform: translateX(-50%) translateY(0);
 }
 
 .toast.warn {
