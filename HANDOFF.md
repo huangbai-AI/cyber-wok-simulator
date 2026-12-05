@@ -72,6 +72,12 @@
 
 > 本节已按源码逐条核对（2026-12-05，行号对应 commit `0d954b8`）。每条格式为「位置 → 现状 → 建议 → 验收」，可直接照着改。
 
+> **本轮进度（2026-12-05 第二轮）**
+> - ✅ 已实装：**3、4、5、6、7、8、10、12**（第二关 HUD 分母、翻面成功率跟力度挂钩、失败提示带数值与建议、蛋液非线性流动度、油星放大加拖尾、焦烟从焦糊食材升起、粒子与音效联动、回归脚本与离线单文件脚本入库）。
+> - ⏸ 按作者决定暂缓：**1、2、9（全部属于第三关）**。
+> - 🔜 待办：**11（真机帧率兜底）** 需真机实测后再定降级档位。
+> - 顺带修掉两处隐患：炒饭焦糊阈值拆出 `RICE_CHAR_COUNT_AT`（不再借用鱼块常量）；HUD 字号与「校准」按钮加了 `flex-shrink: 0`，避免长文案把按钮挤成两行。
+
 **P0 · 玩法可读性与公平性**
 
 1. **第三关焦糊全锅同步、没有反应窗口**
@@ -172,15 +178,19 @@ npm run build     # 构建到 docs/
 # 3. 本地预览构建产物（docs/）
 npm run preview   # http://127.0.0.1:4173/
 
-# 4. Playwright 手机竖屏回归要点
+# 4. Playwright 手机竖屏回归（脚本已入库：`scripts/verify.mjs`）
+node scripts/verify.mjs
 # - 视口 390x844、deviceScaleFactor 2、isMobile + hasTouch
 # - 必须用真实 GPU：launch args ['--use-gl=angle','--use-angle=metal','--ignore-gpu-blocklist','--enable-gpu']
 #   （swiftshader 只有 ~6fps，会让游戏变成慢动作，计时类断言全部失真）
 # - 节奏：第二关要等 getState().airborne === 0 再颠下一锅；第三关每 ~4.5 秒颠一次
 #   （低于 5.6 秒焦糊线），颠太勤米粒不着锅、熟度不涨
-# - 回归标准：三关全流程 + 0 console error
+# - 回归标准：三关全流程 + 0 console error（否则脚本 exit 1）
 
-# 5. 发布到 GitHub Pages（推送 main 分支约 30 秒生效）
+# 5. 生成离线单文件版（输出 release/cyber-wok-standalone.html，已 gitignore）
+node scripts/make-standalone.mjs
+
+# 6. 发布到 GitHub Pages（推送 main 分支约 30 秒生效）
 git add index.html src/ docs/ HANDOFF.md
 git commit -m "feat: ..."
 git push origin main

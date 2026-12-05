@@ -6,6 +6,8 @@ class SoundEngine {
     this.ctx = null;
     this.noiseBuffer = null;
     this.sizzleGain = null;
+    this.hissGain = null;
+    this.lastSizzleBurstAt = 0;
     this.unlocked = false;
   }
 
@@ -61,6 +63,51 @@ class SoundEngine {
     gain.connect(this.ctx.destination);
     src.start();
     this.sizzleGain = gain;
+
+    // 焦烟低频嘶声（默认静音，随焦烟强度渐强）
+    const hissSrc = this.ctx.createBufferSource();
+    hissSrc.buffer = this.noiseBuffer;
+    hissSrc.loop = true;
+    const hissFilter = this.ctx.createBiquadFilter();
+    hissFilter.type = 'lowpass';
+    hissFilter.frequency.value = 520;
+    const hissGain = this.ctx.createGain();
+    hissGain.gain.value = 0;
+    hissSrc.connect(hissFilter);
+    hissFilter.connect(hissGain);
+    hissGain.connect(this.ctx.destination);
+    hissSrc.start();
+    this.hissGain = hissGain;
+  }
+
+  /** 油星飞溅的滋啦声（按撞击力度，60ms 内只响一次，避免一帧多声） */
+  playSizzleBurst(intensity = 0.5) {
+    if (!this.ctx || !this.noiseBuffer) return;
+    const now = this.ctx.currentTime;
+    if (now - this.lastSizzleBurstAt < 0.06) return;
+    this.lastSizzleBurstAt = now;
+
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.value = 2600;
+    const g = this.ctx.createGain();
+    const vol = Math.min(0.2, 0.04 + intensity * 0.14);
+    g.gain.setValueAtTime(vol, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.12 + intensity * 0.1);
+    src.connect(filter);
+    filter.connect(g);
+    g.connect(this.ctx.destination);
+    src.start(now, Math.random() * 1.2);
+    src.stop(now + 0.28);
+  }
+
+  /** 焦烟低频嘶声强度（0 = 无声，1 = 最浓） */
+  setSmokeHiss(level) {
+    if (!this.ctx || !this.hissGain) return;
+    const v = Math.max(0, Math.min(1, level)) * 0.07;
+    this.hissGain.gain.setTargetAtTime(v, this.ctx.currentTime, 0.12);
   }
 
   /** 生蛋/食材下锅滋啦声 */

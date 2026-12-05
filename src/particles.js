@@ -11,7 +11,7 @@ import { getPanFloorZ } from './wokBuilder.js';
  */
 
 const SPARK_MAX = 64;
-const SMOKE_MAX = 28;
+const SMOKE_MAX = 36;
 
 const VERT = /* glsl */ `
   attribute vec4 aColor;
@@ -107,6 +107,39 @@ class QuadBatch {
     }
   }
 
+  /** 沿 (dx, dy) 方向拉长的方片（油星拖尾用）：dx/dy 需为单位向量 */
+  pushStreak(x, y, z, halfLen, halfWid, dx, dy, r, g, b, a) {
+    if (this.count >= this.max) return;
+    const i = this.count++;
+    const p = this.positions;
+    const c = this.colors;
+    const ax = dx * halfLen;
+    const ay = dy * halfLen;
+    const bx = -dy * halfWid;
+    const by = dx * halfWid;
+    const o = i * 12;
+    p[o] = x - ax - bx;
+    p[o + 1] = y - ay - by;
+    p[o + 2] = z;
+    p[o + 3] = x + ax - bx;
+    p[o + 4] = y + ay - by;
+    p[o + 5] = z;
+    p[o + 6] = x + ax + bx;
+    p[o + 7] = y + ay + by;
+    p[o + 8] = z;
+    p[o + 9] = x - ax + bx;
+    p[o + 10] = y - ay + by;
+    p[o + 11] = z;
+
+    const co = i * 16;
+    for (let k = 0; k < 4; k++) {
+      c[co + k * 4] = r;
+      c[co + k * 4 + 1] = g;
+      c[co + k * 4 + 2] = b;
+      c[co + k * 4 + 3] = a;
+    }
+  }
+
   end() {
     this.mesh.geometry.setDrawRange(0, this.count * 6);
     this.posAttr.needsUpdate = true;
@@ -159,13 +192,31 @@ export class PanParticles {
       p.vz = (1.4 + Math.random() * 2.4) * power;
       p.max = 0.22 + Math.random() * 0.26;
       p.life = p.max;
-      p.size = 0.085 + Math.random() * 0.07;
+      p.size = 0.095 + Math.random() * 0.08;
     }
   }
 
   /** 设置焦烟强度（0 = 不冒烟，1 = 浓烟） */
   setSmokeLevel(level) {
     this.smokeLevel = Math.max(0, Math.min(1, level));
+  }
+
+  /** 从指定位置（正在焦糊的食材）升起一缕焦烟，heat 越高越黑越浓 */
+  emitSmokeAt(x, y, z, heat = 0.6) {
+    const p = this.smokes[this.smokeCursor];
+    this.smokeCursor = (this.smokeCursor + 1) % SMOKE_MAX;
+    p.alive = true;
+    p.x = x + (Math.random() - 0.5) * 0.14;
+    p.y = y + (Math.random() - 0.5) * 0.14;
+    p.z = z + 0.06;
+    p.vx = (Math.random() - 0.5) * 0.2;
+    p.vy = (Math.random() - 0.5) * 0.2;
+    p.vz = 0.5 + Math.random() * 0.4;
+    p.max = 0.95 + Math.random() * 0.5;
+    p.life = p.max;
+    p.size = 0.2 + Math.random() * 0.12;
+    p.grow = 0.5 + Math.random() * 0.3;
+    p.heat = Math.max(0.2, Math.min(1, heat));
   }
 
   clear() {
@@ -225,7 +276,30 @@ export class PanParticles {
       p.y += p.vy * step;
       p.z += p.vz * step;
       const k = p.life / p.max;
-      this.sparkBatch.push(p.x, p.y, p.z, p.size * (0.5 + 0.5 * k), 1.0, 0.86, 0.46, 0.95 * k);
+      const size = p.size * (0.5 + 0.5 * k);
+      const speed = Math.hypot(p.vx, p.vy);
+      if (speed > 0.35) {
+        // 飞得快时沿速度方向拉出拖尾，头部仍留在当前位置
+        const dx = p.vx / speed;
+        const dy = p.vy / speed;
+        const stretch = Math.min(2.6, 1 + speed * 0.5);
+        const halfLen = size * 0.5 * stretch;
+        this.sparkBatch.pushStreak(
+          p.x - dx * (halfLen - size * 0.5),
+          p.y - dy * (halfLen - size * 0.5),
+          p.z,
+          halfLen,
+          size * 0.34,
+          dx,
+          dy,
+          1.0,
+          0.86,
+          0.46,
+          0.95 * k
+        );
+      } else {
+        this.sparkBatch.push(p.x, p.y, p.z, size, 1.0, 0.86, 0.46, 0.95 * k);
+      }
     }
     this.sparkBatch.end();
 

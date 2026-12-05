@@ -199,6 +199,7 @@ scene.add(particles.root);
 const levels = new LevelManager(scene, {
   onLevelWillLoad() {
     particles.clear();
+    sound.setSmokeHiss(0);
   },
   onLevelChange(idx, hud) {
     clearTimeout(autoAdvanceTimer);
@@ -262,6 +263,7 @@ const levels = new LevelManager(scene, {
     }
   },
   onHeatChange(ratio, isWarning) {
+    const charSourceCount = levels.getCharSources().length;
     // 第一关 0.67 起泛红、第二/三关 0.48 起泛红，保证各关警报节奏准确
     const startRatio = levels.levelIndex === 0 ? 0.67 : 0.48;
     const span = levels.levelIndex === 0 ? 0.3 : 0.44;
@@ -275,9 +277,11 @@ const levels = new LevelManager(scene, {
 
     // 糊锅区间开始冒焦烟，越糊越浓
     const smokeStart = levels.levelIndex === 0 ? 0.72 : 0.56;
-    particles.setSmokeLevel(
-      ratio <= smokeStart ? 0 : Math.min(1, (ratio - smokeStart) / (1 - smokeStart))
-    );
+    const smokeLevel =
+      ratio <= smokeStart ? 0 : Math.min(1, (ratio - smokeStart) / (1 - smokeStart));
+    // 有正在焦糊的食材时，焦烟主要从食材位置升起（见 animate 里的 emitSmokeAt），锅底随机烟减弱
+    particles.setSmokeLevel(charSourceCount > 0 ? smokeLevel * 0.3 : smokeLevel);
+    sound.setSmokeHiss(smokeLevel);
 
     if (isWarning && !inHeatWarning) {
       inHeatWarning = true;
@@ -291,7 +295,8 @@ const levels = new LevelManager(scene, {
     sound.playHeatWarn();
   },
   onSparkBurst(x, y, z, intensity) {
-    particles.burstSparks(x, y, z, Math.round(3 + intensity * 4), 0.7 + intensity * 0.5);
+    particles.burstSparks(x, y, z, Math.round(4 + intensity * 10), 0.8 + intensity * 0.7);
+    sound.playSizzleBurst(intensity);
   },
   onFoodLand(idx) {
     sound.playLand(idx, 0.75);
@@ -304,6 +309,7 @@ const levels = new LevelManager(scene, {
     appEl.classList.remove('danger-mode');
     syncChromeColor(0);
     particles.setSmokeLevel(0);
+    sound.setSmokeHiss(0);
     syncDots(idx);
     scoreBadgeEl.textContent = `得分 ${summary.score}`;
     showToast(msg, 'good', 2000);
@@ -420,6 +426,7 @@ window.addEventListener('touchend', () => sound.unlock(), { passive: true, once:
 
 // 6. 零滞后主循环
 let prevTime = performance.now();
+let smokeSourceCarry = 0;
 function animate(now) {
   requestAnimationFrame(animate);
   const dt = Math.min((now - prevTime) / 1000, 0.05);
@@ -448,6 +455,18 @@ function animate(now) {
   particles.root.rotation.copy(levels.foodRoot.rotation);
 
   levels.update(dt, now);
+
+  // 焦烟从正在焦糊的食材位置升起（第二关按块焦色）；没有焦糊食材时沿用锅底随机烟
+  smokeSourceCarry += dt * 9;
+  if (smokeSourceCarry >= 1) {
+    smokeSourceCarry = 0;
+    const sources = levels.getCharSources();
+    if (sources.length > 0) {
+      const s = sources[Math.floor(Math.random() * sources.length)];
+      particles.emitSmokeAt(s.x, s.y, s.z, s.char);
+    }
+  }
+
   particles.update(dt);
   renderer.render(scene, camera);
 }
