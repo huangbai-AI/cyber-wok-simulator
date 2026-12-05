@@ -314,7 +314,7 @@ const levels = new LevelManager(scene, {
     scoreBadgeEl.textContent = `得分 ${summary.score}`;
     showToast(msg, 'good', 2000);
     clearTimeout(autoAdvanceTimer);
-    if (idx < 2) {
+    if (idx < LEVEL_META.length - 1) {
       autoAdvanceTimer = setTimeout(() => {
         levels.loadLevel(idx + 1);
       }, 1350);

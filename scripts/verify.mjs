@@ -220,6 +220,37 @@ for (let i = 0; i < 16; i++) {
 console.log('L3 burn result:', l3b.state, l3b.hud.subStatus, 'toast:', await toast(), 'danger', l3b.dangerBgOpacity);
 await shot('l3-5-burn-fail');
 
+// ---------- Level 4/5/6（块状食材新关卡：豆腐 / 小黄鱼 / 蛋饼） ----------
+// 策略：等到底面煎定型后轻颠（power 0.6 走 light 档），落稳后再等下一轮
+const chunkPlans = [
+  { idx: 3, name: 'tofu', rest: 3700 },
+  { idx: 4, name: 'croaker', rest: 3700 },
+  { idx: 5, name: 'pancake', rest: 4200 },
+];
+for (const plan of chunkPlans) {
+  console.log(`=== L${plan.idx + 1} ${plan.name} ===`);
+  await page.evaluate((i) => window.__WOK_APP__.loadLevel(i), plan.idx);
+  await wait(1200);
+  await shot(`l${plan.idx + 1}-1-start`);
+  let s = null;
+  for (let i = 0; i < 12; i++) {
+    await wait(plan.rest);
+    s = await st();
+    if (s.state !== 'playing') break;
+    await page.evaluate(() => window.__WOK_APP__.toss(0.6, 0));
+    await wait(500);
+    for (let k = 0; k < 30; k++) {
+      s = await st();
+      if (s.airborne === 0 || s.state !== 'playing') break;
+      await wait(120);
+    }
+    console.log(`  ${plan.name} toss ${i + 1}: ${s.hud.subStatus} state=${s.state}`);
+    if (s.state !== 'playing') break;
+  }
+  console.log(`${plan.name} result:`, s.state, s.hud.subStatus, 'toast:', await toast());
+  await shot(`l${plan.idx + 1}-2-result`);
+}
+
 console.log('=== console errors:', errors.length);
 errors.forEach((e) => console.log('ERR:', e));
 fs.writeFileSync(`${OUT}/console.log`, logs.join('\n'));
