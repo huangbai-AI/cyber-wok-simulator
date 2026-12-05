@@ -228,7 +228,7 @@ const levels = new LevelManager(scene, {
     updateHUD(hud, true);
     const meta = LEVEL_META[idx];
     const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
-    const tip = isTouch ? meta.hint : `${meta.hint}（拖拽倾斜 · 上滑或空格颠锅）`;
+    const tip = isTouch ? meta.hint : `${meta.hint} · 上滑/空格颠锅`;
     showToast(tip, '', 3200);
   },
   onIngredientDropIn() {
@@ -255,7 +255,7 @@ const levels = new LevelManager(scene, {
     sound.playUnstick();
     updateHUD(hud, false);
     if (!inHeatWarning) {
-      showToast('煎出锅巴啦！粘成一片，可以整个翻——但再煎下去会整片糊', 'good', 2600);
+      showToast('煎出锅巴！粘成一片，可以整个翻', 'good', 2600);
     }
   },
   onCrustFlipDud(msg, hud) {
@@ -394,19 +394,11 @@ const input = new WokInputController(handleZone, {
   },
   onPermissionStatus(status) {
     if (status === 'granted') {
-      showToast('已按当前握姿自动校准：倾斜滑菜、抬腕颠锅', 'good', 2200);
+      showToast('体感已校准：倾斜滑菜、抬腕颠锅', 'good', 2200);
     } else if (status === 'denied') {
-      showToast(
-        '体感没授权：iOS 请到「设置 → Safari → 动作与方向访问」打开，再刷新页面',
-        'warn',
-        4200
-      );
+      showToast('体感没授权：设置里打开「动作与方向」', 'warn', 4200);
     } else if (status === 'noevents') {
-      showToast(
-        '体感没开：当前浏览器拿不到陀螺仪，请用 Safari / Chrome 打开；现在可拖木柄滑菜、上滑颠锅',
-        'warn',
-        5200
-      );
+      showToast('体感没开：用 Safari / Chrome 打开', 'warn', 5200);
     }
   },
 });
@@ -419,7 +411,7 @@ calibrateBtn.addEventListener('click', () => {
   wokAnim.tiltX = 0;
   wokAnim.tiltY = 0;
   levels.setTilt(0, 0);
-  showToast('已把当前握姿校准为水平中心', 'good', 1600);
+  showToast('握姿已校准为水平中心', 'good', 1600);
 });
 
 dots.forEach((dot) => {

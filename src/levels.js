@@ -26,7 +26,7 @@ export const LEVEL_META = [
     id: 0,
     code: '01',
     name: '荷包蛋',
-    hint: '生蛋液倾斜会流动，等变白脱锅再翻面',
+    hint: '等蛋白变白脱锅再翻面',
     burnSeconds: 9.8,
     dropPenalty: 30,
   },
@@ -34,7 +34,7 @@ export const LEVEL_META = [
     id: 1,
     code: '02',
     name: '香煎鱼块',
-    hint: '先煎 2 秒定型不粘皮，再连颠煎金黄',
+    hint: '先煎 2 秒定型，再颠到金黄',
     burnSeconds: 8.4,
     dropPenalty: 20,
   },
@@ -42,7 +42,7 @@ export const LEVEL_META = [
     id: 2,
     code: '03',
     name: '黄金蛋炒饭',
-    hint: '颠锅让米粒受热均匀，熟透出锅气，停太久会炒糊',
+    hint: '颠锅受热均匀，停太久会糊',
     burnSeconds: 5.6,
     riceCookSeconds: 12,
     dropPenalty: 5,
@@ -51,7 +51,7 @@ export const LEVEL_META = [
     id: 3,
     code: '04',
     name: '香煎小黄鱼',
-    hint: '整条鱼身长、容易甩飞：轻颠翻面，掉两条就失败',
+    hint: '鱼身长易甩飞，轻颠翻面',
     burnSeconds: 10,
     dropPenalty: 40,
   },
@@ -59,7 +59,7 @@ export const LEVEL_META = [
     id: 4,
     code: '05',
     name: '葱香蛋饼',
-    hint: '蛋饼要先煎定型再翻，翻早会破，六张都要煎好',
+    hint: '先定型再翻，翻早会破',
     burnSeconds: 7.6,
     dropPenalty: 30,
   },
@@ -67,7 +67,7 @@ export const LEVEL_META = [
     id: 5,
     code: '06',
     name: '干煎豆腐',
-    hint: '豆腐易碎：轻颠翻面，两面都要煎到金黄',
+    hint: '豆腐易碎，轻颠，两面金黄',
     burnSeconds: 8.0,
     dropPenalty: 20,
   },
@@ -108,11 +108,11 @@ export const CHUNK_LEVELS = {
     perGolden: 15,
     clearBonus: 60,
     unit: '块',
-    stickyHint: '鱼皮还粘锅，先煎两秒定型再翻！',
-    detachHint: '鱼皮煎定型脱锅啦！现在可以颠锅翻面！',
+    stickyHint: '还粘锅，先煎定型再翻',
+    detachHint: '定型脱锅！可以颠锅翻面',
     clearText: (n) => `焦香出锅！${n} 块鱼段翻匀`,
-    failDrop: (n, max) => `鱼块掉出 ${n} 块啦（最多掉 ${max} 块）· 颠轻一点、别甩太歪`,
-    failChar: (n) => `鱼块煎糊 ${n} 块啦 · 已翻面的块不会再糊，红屏报警前翻`,
+    failDrop: (n, max) => `鱼块掉出 ${n} 块（最多 ${max}）· 颠轻点`,
+    failChar: (n) => `鱼块煎糊 ${n} 块 · 红屏前翻面`,
     failBreak: null,
   },
   3: {
@@ -137,11 +137,11 @@ export const CHUNK_LEVELS = {
     perGolden: 25,
     clearBonus: 100,
     unit: '条',
-    stickyHint: '鱼皮还粘锅，先煎定型再翻！',
-    detachHint: '小黄鱼定型脱锅啦！轻颠翻面，别甩出锅',
+    stickyHint: '还粘锅，先煎定型再翻',
+    detachHint: '定型脱锅！轻颠翻面',
     clearText: (n) => `金黄酥脆！${n} 条小黄鱼出锅`,
-    failDrop: (n, max) => `小黄鱼掉出 ${n} 条啦（最多掉 ${max} 条）· 鱼身长，颠轻一点、别甩太歪`,
-    failChar: (n) => `小黄鱼煎糊 ${n} 条啦 · 没翻过来的鱼会一直煎，红屏报警前就要翻面`,
+    failDrop: (n, max) => `小黄鱼掉出 ${n} 条（最多 ${max}）· 颠轻点`,
+    failChar: (n) => `小黄鱼煎糊 ${n} 条 · 红屏前翻面`,
     failBreak: null,
   },
   4: {
@@ -167,12 +167,12 @@ export const CHUNK_LEVELS = {
     perGolden: 30,
     clearBonus: 120,
     unit: '张',
-    stickyHint: '蛋饼还没定型，翻早会破！',
-    detachHint: '蛋饼定型脱锅啦！趁没糊赶紧翻，六张都要煎好',
+    stickyHint: '还没定型，翻早会破',
+    detachHint: '定型脱锅！趁没糊赶紧翻',
     clearText: (n) => `葱香四溢！${n} 张蛋饼煎好`,
-    failDrop: (n, max) => `蛋饼掉出 ${n} 张啦（最多掉 ${max} 张）· 颠轻一点`,
-    failChar: (n) => `蛋饼煎糊 ${n} 张啦 · 没翻过来的饼会一直煎，红屏报警前就要翻面`,
-    failBreak: (n) => `蛋饼翻破 ${n} 张啦 · 等边缘定型再翻`,
+    failDrop: (n, max) => `蛋饼掉出 ${n} 张（最多 ${max}）· 颠轻点`,
+    failChar: (n) => `蛋饼煎糊 ${n} 张 · 红屏前翻面`,
+    failBreak: (n) => `蛋饼翻破 ${n} 张 · 定型再翻`,
   },
   5: {
     kind: 'tofu',
@@ -196,12 +196,12 @@ export const CHUNK_LEVELS = {
     perGolden: 20,
     clearBonus: 80,
     unit: '块',
-    stickyHint: '豆腐还粘锅，先煎定型再翻，颠轻一点！',
-    detachHint: '豆腐煎定型脱锅啦！轻颠翻面，两面都要金黄',
+    stickyHint: '还粘锅，先煎定型再翻',
+    detachHint: '定型脱锅！轻颠，两面金黄',
     clearText: (n) => `两面金黄！${n} 块豆腐煎透`,
-    failDrop: (n, max) => `豆腐掉出 ${n} 块啦（最多掉 ${max} 块）· 颠轻一点`,
-    failChar: (n) => `豆腐煎糊 ${n} 块啦 · 两面都要煎，别在一面停太久`,
-    failBreak: (n) => `豆腐颠碎 ${n} 块啦 · 豆腐易碎，只能轻颠（力度别超过六成）`,
+    failDrop: (n, max) => `豆腐掉出 ${n} 块（最多 ${max}）· 颠轻点`,
+    failChar: (n) => `豆腐煎糊 ${n} 块 · 两面都要煎`,
+    failBreak: (n) => `豆腐颠碎 ${n} 块 · 只能轻颠`,
   },
 };
 
@@ -1024,9 +1024,7 @@ export class LevelManager {
         egg.airborne = true;
         this.state = 'failed';
         this.callbacks.onEarlyTearFail(
-          `翻早啦！熟度才 ${Math.round(egg.cook * 100)}%，蛋清还没凝固（要 ≥${Math.round(
-            EGG_TEAR_COOK * 100
-          )}%），等边缘泛白再翻`,
+          `翻早啦！熟度 ${Math.round(egg.cook * 100)}%（需 ≥${Math.round(EGG_TEAR_COOK * 100)}%）`,
           this.getHUDState()
         );
         return true;
@@ -1085,7 +1083,7 @@ export class LevelManager {
       }
 
       if (crustDud && this.callbacks.onCrustFlipDud) {
-        this.callbacks.onCrustFlipDud('锅巴太沉，没翻过来——再颠一次！', this.getHUDState());
+        this.callbacks.onCrustFlipDud('锅巴太沉没翻过来，再颠一次', this.getHUDState());
       }
 
       let stuckCount = 0;
@@ -1657,7 +1655,7 @@ export class LevelManager {
             item.detached = true;
             if (!this.eggDetachedNotified) {
               this.eggDetachedNotified = true;
-              this.callbacks.onIngredientDetached('荷包蛋凝固脱锅啦！倾斜能滑了，快翻面！', this.getHUDState());
+              this.callbacks.onIngredientDetached('脱锅啦！倾斜能滑，快翻面', this.getHUDState());
             }
           }
         }
@@ -1720,7 +1718,7 @@ export class LevelManager {
             item.spillMesh.visible = true;
             item.spillMesh.scale.set(0.95, 0.85, 1);
             this._fail(
-              `蛋黄磕破啦（熟度 ${Math.round(item.cook * 100)}%）· 颠太高容易磕破，轻一点颠`,
+              `蛋黄磕破（熟度 ${Math.round(item.cook * 100)}%）· 颠轻点`,
               { cook: item.cook }
             );
             return;
@@ -1806,7 +1804,7 @@ export class LevelManager {
           this.callbacks.onHeatWarnPulse(this.heatRatio);
         }
         if (egg && !egg.flipped && egg.cook >= 1.0) {
-          this._fail('煎糊啦！熟度 100% 都没翻面 · 红屏报警前就要翻', { cook: egg.cook });
+          this._fail('煎糊啦！熟度 100% 都没翻面', { cook: egg.cook });
           return;
         }
       } else if (this.chunkCfg) {
@@ -1916,7 +1914,7 @@ export class LevelManager {
     if (this.levelIndex === 0) {
       const egg = this.items[0];
       if (egg.dropped) {
-        this._fail('荷包蛋飞出锅外啦 · 脱锅后别长时间大幅倾斜');
+        this._fail('荷包蛋飞出锅外 · 别大幅倾斜');
         return;
       }
       this.callbacks.onProgressUpdate(this.getHUDState());
@@ -1959,7 +1957,7 @@ export class LevelManager {
       const total = this.items.length;
       const maxDrop = Math.floor(total * 0.18);
       if (droppedCount > maxDrop) {
-        this._fail(`蛋炒饭洒出 ${droppedCount} 粒啦（最多洒 ${maxDrop} 粒）· 颠锅别太猛`, {
+        this._fail(`蛋炒饭洒出 ${droppedCount} 粒（最多 ${maxDrop}）· 颠轻点`, {
           dropped: droppedCount,
           maxDrop,
         });
@@ -1967,9 +1965,9 @@ export class LevelManager {
       }
       if (this.riceCharRatio > RICE_CHAR_FAIL_RATIO) {
         this._fail(
-          `蛋炒饭炒糊啦（焦糊率 ${Math.round(
-            this.riceCharRatio * 100
-          )}%）· 停手别超过 ${LEVEL_META[2].burnSeconds} 秒`,
+          `炒糊啦（焦糊 ${Math.round(this.riceCharRatio * 100)}%）· 停手别超 ${
+            LEVEL_META[2].burnSeconds
+          } 秒`,
           { charRatio: this.riceCharRatio }
         );
         return;

@@ -296,6 +296,9 @@ body {
 /* 底部提示消息（与进度条共用同一个位置，二选一显示） */
 .toast {
   max-width: calc(100vw - 28px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   padding: 9px 18px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.88);
@@ -308,7 +311,6 @@ body {
   letter-spacing: 0.02em;
   box-shadow: 0 6px 20px rgba(48, 76, 40, 0.16);
   text-align: center;
-  white-space: normal;
 }
 
 .toast.warn {
