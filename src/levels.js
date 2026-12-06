@@ -27,8 +27,8 @@ export const RICE_CHAR_FAIL_RATIO = 0.25;
 /** 蛋炒饭：熟度达到这个值即出锅 */
 export const RICE_DONE_CLEAR = 0.98;
 /** 蛋炒饭：连续贴锅超过这个秒数开始焦糊（关卡表与判定共用） */
-/** 锅巴脆边提前多久开始长出来（以 bondAt 为基准，熟度差） */
-const CRUST_GROW_LEAD = 0.14;
+/** 锅巴脆边提前多久开始长出来（以 bondAt 为基准，熟度差）；定型（unstickCook）时就开始长 */
+const CRUST_GROW_LEAD = 0.1;
 
 const RICE_BURN_SECONDS = 5.6;
 /** 蛋炒饭：单粒从生白到金黄需要的贴锅秒数 */
@@ -127,13 +127,13 @@ export const CHUNK_LEVELS = {
     breakPower: 0,
     breakOnEarly: false,
     breakFail: 0,
-    bondAt: 0.56,
+    bondAt: 0.44,
     bondFlipOk: 0.96,
     perGolden: 15,
     clearBonus: 60,
     unit: '块',
     stickyHint: '还粘锅，先煎定型再翻',
-    detachHint: '定型脱锅！可以颠锅翻面',
+    detachHint: '定型了！等脆边连成一片',
     clearText: () => '焦香出锅！鱼段翻匀',
     failDrop: () => '鱼块掉出锅了 · 颠轻点',
     failChar: () => '鱼块煎糊了 · 红屏前翻面',
@@ -156,13 +156,13 @@ export const CHUNK_LEVELS = {
     breakPower: 0,
     breakOnEarly: false,
     breakFail: 0,
-    bondAt: 0.62,
+    bondAt: 0.46,
     bondFlipOk: 0.95,
     perGolden: 25,
     clearBonus: 100,
     unit: '条',
     stickyHint: '还粘锅，先煎定型再翻',
-    detachHint: '定型脱锅！轻颠翻面',
+    detachHint: '定型了！等脆边连成一片',
     clearText: () => '金黄酥脆！小黄鱼出锅',
     failDrop: () => '小黄鱼掉出锅了 · 颠轻点',
     failChar: () => '小黄鱼煎糊了 · 红屏前翻面',
@@ -192,7 +192,7 @@ export const CHUNK_LEVELS = {
     clearBonus: 120,
     unit: '张',
     stickyHint: '还没定型，翻早会破',
-    detachHint: '定型脱锅！趁没糊赶紧翻',
+    detachHint: '定型了！等脆边连成一片',
     clearText: () => '葱香四溢！蛋饼煎好',
     failDrop: () => '蛋饼掉出锅了 · 颠轻点',
     failChar: () => '蛋饼煎糊了 · 红屏前翻面',
@@ -215,13 +215,13 @@ export const CHUNK_LEVELS = {
     breakPower: 1.15,
     breakOnEarly: false,
     breakFail: 3,
-    bondAt: 0.58,
+    bondAt: 0.5,
     bondFlipOk: 0.96,
     perGolden: 20,
     clearBonus: 80,
     unit: '块',
     stickyHint: '还粘锅，先煎定型再翻',
-    detachHint: '定型脱锅！轻颠，两面金黄',
+    detachHint: '定型了！等脆边连成一片',
     clearText: () => '两面金黄！豆腐煎透',
     failDrop: () => '豆腐掉出锅了 · 颠轻点',
     failChar: () => '豆腐煎糊了 · 两面都要煎',
@@ -1534,6 +1534,8 @@ export class LevelManager {
         const b = items[j];
         if (b.dropped || b.airborne || a.bondedWith.has(b)) continue;
         if (this._isFlippedUp(a) !== this._isFlippedUp(b)) continue;
+        // 单面金黄的关卡：已经翻好面的食材熟度冻结，不会再长锅巴（预煎金黄的鱼块开局也不会粘）
+        if (!cfg.needBothSides && this._isFlippedUp(a)) continue;
         if (this._downSideSear(a) < cfg.bondAt || this._downSideSear(b) < cfg.bondAt) continue;
         if ((a.restTime || 0) < 0.5 || (b.restTime || 0) < 0.5) continue;
         const d = Math.hypot(a.pos.x - b.pos.x, a.pos.y - b.pos.y);

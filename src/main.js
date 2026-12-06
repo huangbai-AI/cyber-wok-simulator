@@ -249,7 +249,8 @@ const levels = new LevelManager(scene, {
     sound.playUnstick();
     updateHUD(hud, false);
     if (!inHeatWarning) {
-      showToast(msg, 'good', 2200);
+      // 定型后约 1 秒就会粘成一片，提示别挡着锅巴提示
+      showToast(msg, 'good', 1300);
     }
   },
   onStickyHint(msg) {

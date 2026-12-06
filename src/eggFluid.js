@@ -25,7 +25,7 @@ const RAY_STEPS = 26;
 const YOLK_GUARD = 0.52;
 
 /** 蛋清自发外流参数（粘性重力流：快摊 + R ∝ t^(1/8) 蠕变） */
-const SPREAD_TOTAL = 0.55;
+const SPREAD_TOTAL = 0.24;
 const SPREAD_FAST_TAU = 0.32;
 const SPREAD_FAST_SHARE = 0.68;
 const SPREAD_SLOW_T0 = 2.0;
@@ -44,7 +44,7 @@ function spreadTarget(base, t) {
 }
 
 /** 摊开时球半径同步变大：蛋清体积守恒 → 摊得越开越薄（厚度由着色器按轮廓半径变薄） */
-const SPREAD_R_GROW = 0.3;
+const SPREAD_R_GROW = 0.12;
 
 function makeBall(x, y, R, w, role, bias = 1) {
   return { x, y, vx: 0, vy: 0, R, baseR: R, w, role, bias };
@@ -79,7 +79,7 @@ export function createEggFluid({ seed = 0 } = {}) {
         0.58 + rand(seed, i + 50) * 0.18,
         0.4,
         'tongue',
-        1.15 + rand(seed, i + 60) * 0.55
+        1.08 + rand(seed, i + 60) * 0.34
       )
     );
   }
