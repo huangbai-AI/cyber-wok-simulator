@@ -347,3 +347,23 @@ git push origin main
 - `onPerfectFlip` 里同时 `oil.kick(0.7)` + 食材位置 `particles.burstSparks`（>20 块时按 1/3 抽样）。
 
 **验证**：`wok-test/perfect14.mjs`（鱼块关翻面 → PERFECT 弹出 + 音效调用 + 峰值）、`perfect15.mjs`（MutationObserver 确认 float-layer 依次新增 `perfect-ring`/`perfect-pop`/`perfect-ring big`/`perfect-pop big`）、`popstyle.mjs`（单独注入元素截样式图）、`smoke12.mjs`（六关 0 error）。
+
+---
+
+## 3.5 第十四轮：油边跟蛋边逐帧对齐（修「蛋一动油边慢半拍」）
+
+用户验收小红书预览时反馈：第一关荷包蛋移动时，油的边缘和蛋的边缘不一致、有延迟。
+
+**根因（src/oil.js）**
+1. 片元着色器里 `vec2 p = vP - uTilt * 0.42`（油往低侧流）把**整张场**都偏移了，食材边缘场 `foodField(p)`、泡沫 shimmer、贴边油泡 `bubbleLayer(p…)` 跟着一起偏，倾斜时油边和食材边最大错位约 0.42 个单位。
+2. 蛋清顶点着色器（`src/eggEntity.js`）对轮廓做过三处位移，油的 `eggDist()` 一样都没算：
+   - 倾斜剪切 `pos.x += uTilt.x * 0.14 * shearWeight`（外缘 aRadial = 1 时 shearWeight = uFluidity）
+   - 液态涟漪 `pos.xy += pos.xy * ripple * uFluidity * aRadial`
+   - 下锅流瓣 `rr = fluidR * (uSpread + lobeNoise * (1.0 - uSpread) * 2.0)`
+
+**修法**
+- 新增 `pf = vP`（未偏移的锅面坐标），`foodField` / shimmer / `bubbleLayer` 全部改用 `pf`；偏移后的 `p` 只留给油池 / 高光 / 涟漪；`rim` 改用 `length(vP)`。
+- `eggDist()` 新增 `uEggTilt / uEggFluidity / uEggSeed / uEggTime` 四个 uniform，用与顶点着色器**同一套公式**同算剪切、流瓣、涟漪（查询点按相反方向挪回去）。
+- `update()` 每帧从 `it.uniforms` 同步这四个值，油边和蛋边逐帧对齐。
+
+**验证**：`wok-test/oilweb.mjs`（生蛋 / 倾斜两个方向 / 凝固后倾斜截图，uniform 同步核对，六关 0 error，豆腐空中 `uFoodW` 仍保留）。小红书工程同一份 `src/oil.js` 已同步修复并出 1.2.1。

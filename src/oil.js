@@ -7,7 +7,9 @@ import { PAN_INNER_R } from './wokBuilder.js';
  * - 油泡完全程序化，但**只在贴着食材边缘的一圈**炸开（uFoodA/uFoodB 传入每块食材的胶囊体轮廓），
  *   离食材远的锅底几乎没有油泡、也几乎看不出油
  * - 食材在空中时也不消失：按「影子」在原地留一部分油泡（uFoodW 权重），落回锅里再恢复满强度
- * - 荷包蛋的油跟着蛋清真实的不规则轮廓走（uEggR[52] 极坐标边缘半径），不是一个圆
+ * - 荷包蛋的油跟着蛋清真实的不规则轮廓走（uEggR[52] 极坐标边缘半径），不是一个圆；
+ *   蛋清顶点着色器对轮廓做过的倾斜剪切 / 液态涟漪 / 下锅流瓣，油这边用同一套公式同算，
+ *   否则蛋一动油边就会跟蛋边错位、看起来像慢半拍
  * - 倾斜时油会往低的一侧流（uTilt）
  */
 const OIL_R = PAN_INNER_R - 0.07;
@@ -88,6 +90,10 @@ const FRAG = /* glsl */ `
   uniform vec4 uEggInv;    // 锅面 -> 蛋局部（已除以 scale）
   uniform float uEggSpread;
   uniform float uEggR[${EGG_SEGS}]; // 蛋清每个角度的真实边缘半径
+  uniform vec2 uEggTilt;      // 蛋局部坐标里的倾斜（与蛋清顶点着色器 uTilt 同一个值）
+  uniform float uEggFluidity; // 蛋清流动性：1 = 生蛋液，0 = 已凝固
+  uniform float uEggSeed;
+  uniform float uEggTime;
   varying vec2 vP;
 
   float hash21(vec2 p) {
@@ -101,6 +107,11 @@ const FRAG = /* glsl */ `
   float eggDist(vec2 p) {
     vec2 d = p - uEggC;
     vec2 lp = vec2(uEggInv.x * d.x + uEggInv.y * d.y, uEggInv.z * d.x + uEggInv.w * d.y);
+    // 蛋清顶点着色器把轮廓整体剪切了 uTilt * 0.14 * fluidity（外缘 aRadial = 1）：
+    // 判定一个点是否在蛋清里，要把查询点按相反方向挪回去
+    float shear = 0.14 * uEggFluidity;
+    lp.x -= uEggTilt.x * shear;
+    lp.y += uEggTilt.y * shear;
     float th = atan(lp.y, lp.x);
     if (th < 0.0) th += 6.28318530718;
     float f = th / 6.28318530718 * ${EGG_SEGS}.0;
@@ -108,7 +119,14 @@ const FRAG = /* glsl */ `
     float fr = f - float(i0);
     int i1 = i0 + 1;
     if (i1 >= ${EGG_SEGS}) i1 = 0;
-    float r = mix(uEggR[i0], uEggR[i1], fr) * uEggSpread;
+    float r = mix(uEggR[i0], uEggR[i1], fr);
+    // 下锅瞬间的流瓣（uSpread < 1 时才生效）
+    float lobe = sin(th * 3.0 + uEggSeed) * 0.06 + cos(th * 5.0 - uEggSeed * 1.4) * 0.035;
+    r *= uEggSpread + lobe * (1.0 - uEggSpread) * 2.0;
+    // 未凝固时的果冻晃动 + 液态涟漪（外缘 aRadial = 1）
+    float ripple = sin(uEggTime * 6.2 + th * 3.0 + uEggSeed) * 0.026
+                 + cos(uEggTime * 4.3 - 7.0 + uEggSeed * 1.6) * 0.018;
+    r *= 1.0 + ripple * uEggFluidity;
     return length(lp) - r;
   }
 
@@ -174,10 +192,12 @@ const FRAG = /* glsl */ `
   }
 
   void main() {
-    vec2 p = vP - uTilt * 0.42; // 油往低的一侧流
+    vec2 p = vP - uTilt * 0.42; // 油膜往低的一侧流（只影响油池 / 高光 / 涟漪）
+    vec2 pf = vP;               // 食材边缘的场和贴边油泡必须用未偏移的锅面坐标，否则油边会跟食材错位
+    float rPan = length(vP) / uRadius;
+    float rim = 1.0 - smoothstep(0.66, 1.0, rPan);
     float r = length(p) / uRadius;
-    float rim = 1.0 - smoothstep(0.66, 1.0, r);
-    vec4 ff = foodField(p);
+    vec4 ff = foodField(pf);
     float near = ff.x;
     float halo = ff.y;
     float foamBand = ff.z;
@@ -201,16 +221,16 @@ const FRAG = /* glsl */ `
     alpha = max(alpha, spec * 0.4 * rim);
 
     // 紧贴食材边缘的一圈细泡（滋滋的泡沫边，越吵越亮）
-    float shimmer = 0.5 + 0.5 * sin(p.x * 34.0 + uTime * 9.0) * sin(p.y * 37.0 - uTime * 7.0);
+    float shimmer = 0.5 + 0.5 * sin(pf.x * 34.0 + uTime * 9.0) * sin(pf.y * 37.0 - uTime * 7.0);
     float foam = foamBand * (0.3 + 0.7 * shimmer) * (0.45 + 0.55 * uSizzle);
     oil = mix(oil, vec3(1.0, 0.98, 0.9), foam * 0.7);
     alpha = max(alpha, foam * 0.75);
 
     // 油泡：只在食材边缘滋啦（极细的泡沫 + 细泡 + 偶尔一个大泡）
     float density = clamp(near * 1.15 * (0.5 + 0.42 * uSizzle) + 0.02 * halo + 0.11 * pool * (1.0 - near), 0.0, 0.9);
-    float b = bubbleLayer(p + 1.9, 0.1, 9.0, uTime * 2.6, density) * 0.85
-            + bubbleLayer(p, 0.2, 1.0, uTime * 1.7, density) * 1.0
-            + bubbleLayer(p + 3.7, 0.34, 5.0, uTime * 1.15, density * 0.6);
+    float b = bubbleLayer(pf + 1.9, 0.1, 9.0, uTime * 2.6, density) * 0.85
+            + bubbleLayer(pf, 0.2, 1.0, uTime * 1.7, density) * 1.0
+            + bubbleLayer(pf + 3.7, 0.34, 5.0, uTime * 1.15, density * 0.6);
     b = clamp(b, 0.0, 1.0) * rim;
     oil = mix(oil, vec3(1.0, 0.99, 0.95), clamp(b, 0.0, 1.0) * 0.9);
     alpha = max(alpha, clamp(b, 0.0, 1.0) * 0.86);
@@ -246,6 +266,10 @@ export class PanOil {
       uEggInv: { value: new THREE.Vector4(1, 0, 0, 1) },
       uEggSpread: { value: 1 },
       uEggR: { value: new Float32Array(EGG_SEGS).fill(1) },
+      uEggTilt: { value: new THREE.Vector2(0, 0) },
+      uEggFluidity: { value: 0 },
+      uEggSeed: { value: 0 },
+      uEggTime: { value: 0 },
     };
     const mat = new THREE.ShaderMaterial({
       uniforms: this.uniforms,
@@ -300,8 +324,16 @@ export class PanOil {
           this.uniforms.uEggC.value.set(it.pos.x, it.pos.y);
           this.uniforms.uEggInv.value.set(m11 / det / sc, -m01 / det / sc, -m10 / det / sc, m00 / det / sc);
           this.uniforms.uEggR.value = it.fluid.radii;
-          const spread = it.uniforms && it.uniforms.uSpread ? it.uniforms.uSpread.value : 1;
+          const eu = it.uniforms;
+          const spread = eu && eu.uSpread ? eu.uSpread.value : 1;
           this.uniforms.uEggSpread.value = Math.min(1.2, Math.max(0.5, Number.isFinite(spread) ? spread : 1));
+          // 蛋清顶点着色器同款参数：油边必须和蛋边逐帧对齐
+          if (eu) {
+            if (eu.uTilt) this.uniforms.uEggTilt.value.set(eu.uTilt.value.x, eu.uTilt.value.y);
+            this.uniforms.uEggFluidity.value = eu.uFluidity ? eu.uFluidity.value : 0;
+            this.uniforms.uEggSeed.value = eu.uSeed ? eu.uSeed.value : 0;
+            this.uniforms.uEggTime.value = eu.uTime ? eu.uTime.value : 0;
+          }
           this.uniforms.uEggW.value = w;
           eggOn = 1;
           continue;
