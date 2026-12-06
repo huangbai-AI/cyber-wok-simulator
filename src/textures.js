@@ -429,3 +429,80 @@ export function createCrustLaceTexture() {
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
+
+/**
+ * 整条小黄鱼的鱼侧皮肤（俯视看到的那一面）：
+ * 画布 x = 体长（0 尾 → 1 头），画布 y = 体高（顶 = 背，底 = 腹）。
+ * 背灰黄、侧银黄、腹乳白，带鳞片弧纹、侧线、鳃盖弧线与嘴。
+ */
+export function createCroakerSkinTexture() {
+  const w = 512;
+  const h = 192;
+  const canvas = makeCanvas(w, h);
+  const ctx = canvas.getContext('2d');
+
+  // 1. 背深腹浅的银黄渐变
+  const g = ctx.createLinearGradient(0, 0, 0, h);
+  g.addColorStop(0.0, '#8d8762');
+  g.addColorStop(0.32, '#c6bd8b');
+  g.addColorStop(0.68, '#e6daae');
+  g.addColorStop(1.0, '#f5eecf');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, w, h);
+
+  // 2. 鳞片：交错弧线
+  ctx.strokeStyle = 'rgba(118, 108, 68, 0.3)';
+  ctx.lineWidth = 1.2;
+  const sx = 11;
+  const sy = 9;
+  for (let y = 0; y < h + sy; y += sy) {
+    const off = (Math.floor(y / sy) % 2) * (sx / 2);
+    for (let x = off; x < w + sx; x += sx) {
+      ctx.beginPath();
+      ctx.arc(x, y, sx * 0.62, Math.PI * 0.15, Math.PI * 0.85);
+      ctx.stroke();
+    }
+  }
+
+  // 3. 侧线
+  ctx.strokeStyle = 'rgba(104, 94, 54, 0.5)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(w * 0.1, h * 0.42);
+  ctx.quadraticCurveTo(w * 0.5, h * 0.36, w * 0.78, h * 0.44);
+  ctx.stroke();
+
+  // 4. 鳃盖弧线（朝尾部鼓出）
+  ctx.strokeStyle = 'rgba(88, 78, 48, 0.7)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(w * 0.87, h * 0.5, h * 0.42, Math.PI * 0.62, Math.PI * 1.38);
+  ctx.stroke();
+
+  // 5. 头部略深
+  const hg = ctx.createLinearGradient(w * 0.74, 0, w, 0);
+  hg.addColorStop(0, 'rgba(108, 98, 58, 0)');
+  hg.addColorStop(1, 'rgba(108, 98, 58, 0.36)');
+  ctx.fillStyle = hg;
+  ctx.fillRect(w * 0.74, 0, w * 0.26, h);
+
+  // 6. 嘴
+  ctx.strokeStyle = 'rgba(68, 58, 38, 0.75)';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(w * 0.995, h * 0.52);
+  ctx.lineTo(w * 0.95, h * 0.57);
+  ctx.stroke();
+
+  // 7. 细碎反光斑点
+  for (let i = 0; i < 280; i++) {
+    const x = Math.random() * w;
+    const y = Math.random() * h;
+    ctx.fillStyle = `rgba(255, 250, 225, ${0.1 + Math.random() * 0.22})`;
+    ctx.fillRect(x, y, 1.5 + Math.random() * 2.5, 1 + Math.random() * 1.6);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}

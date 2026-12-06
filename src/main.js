@@ -15,6 +15,10 @@ const canvas = document.getElementById('scene');
 const counterEl = document.getElementById('counter');
 const subStatusEl = document.getElementById('sub-status');
 const scoreBadgeEl = document.getElementById('score-badge');
+/** 得分徽标（2026-12-06 起状态条只留一句短话，徽标已从 DOM 移除，这里做空保护） */
+const setScoreBadge = (v) => {
+  if (scoreBadgeEl) scoreBadgeEl.textContent = `得分 ${v}`;
+};
 const calibrateBtn = document.getElementById('calibrate-btn');
 const floatLayerEl = document.getElementById('float-layer');
 const toastEl = document.getElementById('toast');
@@ -172,7 +176,7 @@ function hideToast() {
 function updateHUD(hud, pop = false) {
   counterEl.textContent = hud.bigNumber;
   subStatusEl.textContent = hud.subStatus;
-  scoreBadgeEl.textContent = `得分 ${hud.score}`;
+  setScoreBadge(hud.score);
   if (pop) {
     counterEl.classList.remove('pop');
     void counterEl.offsetWidth;
@@ -273,16 +277,18 @@ const levels = new LevelManager(scene, {
   },
   onProgressUpdate(hud) {
     subStatusEl.textContent = hud.subStatus;
-    scoreBadgeEl.textContent = `得分 ${hud.score}`;
+    setScoreBadge(hud.score);
   },
   onScoreBonus(gained, hud) {
     updateHUD(hud, false);
     spawnFloatScore(`+${gained}`, false, 0, 0.6);
   },
   onDropPenalty(penalty, wx, wy, hud) {
-    scoreBadgeEl.textContent = `得分 ${hud.score}`;
-    scoreBadgeEl.classList.add('deduct');
-    setTimeout(() => scoreBadgeEl.classList.remove('deduct'), 240);
+    setScoreBadge(hud.score);
+    if (scoreBadgeEl) {
+      scoreBadgeEl.classList.add('deduct');
+      setTimeout(() => scoreBadgeEl.classList.remove('deduct'), 240);
+    }
 
     const now = performance.now();
     if (now - lastPenaltyFloatAt > 120) {
@@ -340,7 +346,7 @@ const levels = new LevelManager(scene, {
     particles.setSmokeLevel(0);
     sound.setSmokeHiss(0);
     syncDots(idx);
-    scoreBadgeEl.textContent = `得分 ${summary.score}`;
+    setScoreBadge(summary.score);
     showToast(msg, 'good', 2000);
     clearTimeout(autoAdvanceTimer);
     if (idx < LEVEL_META.length - 1) {

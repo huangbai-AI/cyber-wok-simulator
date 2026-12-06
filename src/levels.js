@@ -4,6 +4,7 @@ import {
   createFishTornSkinTexture,
   createFoodBumpTexture,
   createCrustLaceTexture,
+  createCroakerSkinTexture,
 } from './textures.js';
 import { PAN_CENTER_Y, PAN_INNER_R, PAN_OUTER_R, getPanFloorZ } from './wokBuilder.js';
 import { createCookingEgg } from './eggEntity.js';
@@ -26,7 +27,7 @@ export const RICE_CHAR_FAIL_RATIO = 0.25;
 /** 蛋炒饭：熟度达到这个值即出锅 */
 export const RICE_DONE_CLEAR = 0.98;
 /** 蛋炒饭：连续贴锅超过这个秒数开始焦糊（关卡表与判定共用） */
-export /** 锅巴脆边提前多久开始长出来（以 bondAt 为基准，熟度差） */
+/** 锅巴脆边提前多久开始长出来（以 bondAt 为基准，熟度差） */
 const CRUST_GROW_LEAD = 0.14;
 
 const RICE_BURN_SECONDS = 5.6;
@@ -133,21 +134,21 @@ export const CHUNK_LEVELS = {
     unit: '块',
     stickyHint: '还粘锅，先煎定型再翻',
     detachHint: '定型脱锅！可以颠锅翻面',
-    clearText: (n) => `焦香出锅！${n} 块鱼段翻匀`,
-    failDrop: (n, max) => `鱼块掉出 ${n} 块（最多 ${max}）· 颠轻点`,
-    failChar: (n) => `鱼块煎糊 ${n} 块 · 红屏前翻面`,
+    clearText: () => '焦香出锅！鱼段翻匀',
+    failDrop: () => '鱼块掉出锅了 · 颠轻点',
+    failChar: () => '鱼块煎糊了 · 红屏前翻面',
     failBreak: null,
   },
   croaker: {
     kind: 'croaker',
     preGolden: 0,
     burnSeconds: 10,
-    maxDrops: 2,
+    maxDrops: 3,
     unstickCook: 0.36,
     charStart: 0.85,
     charCountAt: 0.6,
-    charFail: 3,
-    goldenClear: 8,
+    charFail: 4,
+    goldenClear: 13,
     needBothSides: false,
     goldenAt: 0,
     flipOk: { light: 0.76, mid: 0.6, heavy: 0.4 },
@@ -162,9 +163,9 @@ export const CHUNK_LEVELS = {
     unit: '条',
     stickyHint: '还粘锅，先煎定型再翻',
     detachHint: '定型脱锅！轻颠翻面',
-    clearText: (n) => `金黄酥脆！${n} 条小黄鱼出锅`,
-    failDrop: (n, max) => `小黄鱼掉出 ${n} 条（最多 ${max}）· 颠轻点`,
-    failChar: (n) => `小黄鱼煎糊 ${n} 条 · 红屏前翻面`,
+    clearText: () => '金黄酥脆！小黄鱼出锅',
+    failDrop: () => '小黄鱼掉出锅了 · 颠轻点',
+    failChar: () => '小黄鱼煎糊了 · 红屏前翻面',
     failBreak: null,
   },
   pancake: {
@@ -192,10 +193,10 @@ export const CHUNK_LEVELS = {
     unit: '张',
     stickyHint: '还没定型，翻早会破',
     detachHint: '定型脱锅！趁没糊赶紧翻',
-    clearText: (n) => `葱香四溢！${n} 张蛋饼煎好`,
-    failDrop: (n, max) => `蛋饼掉出 ${n} 张（最多 ${max}）· 颠轻点`,
-    failChar: (n) => `蛋饼煎糊 ${n} 张 · 红屏前翻面`,
-    failBreak: (n) => `蛋饼翻破 ${n} 张 · 定型再翻`,
+    clearText: () => '葱香四溢！蛋饼煎好',
+    failDrop: () => '蛋饼掉出锅了 · 颠轻点',
+    failChar: () => '蛋饼煎糊了 · 红屏前翻面',
+    failBreak: () => '蛋饼翻破了 · 定型再翻',
   },
   tofu: {
     kind: 'tofu',
@@ -221,10 +222,10 @@ export const CHUNK_LEVELS = {
     unit: '块',
     stickyHint: '还粘锅，先煎定型再翻',
     detachHint: '定型脱锅！轻颠，两面金黄',
-    clearText: (n) => `两面金黄！${n} 块豆腐煎透`,
-    failDrop: (n, max) => `豆腐掉出 ${n} 块（最多 ${max}）· 颠轻点`,
-    failChar: (n) => `豆腐煎糊 ${n} 块 · 两面都要煎`,
-    failBreak: (n) => `豆腐颠碎 ${n} 块 · 只能轻颠`,
+    clearText: () => '两面金黄！豆腐煎透',
+    failDrop: () => '豆腐掉出锅了 · 颠轻点',
+    failChar: () => '豆腐煎糊了 · 两面都要煎',
+    failBreak: () => '豆腐颠碎了 · 只能轻颠',
   },
 };
 
@@ -532,80 +533,186 @@ function buildTofuCubeMesh(textures, seed) {
 }
 
 /** 第五关：整条小黄鱼（长身 + 尾鳍 + 眼睛，鱼身长所以容易甩飞） */
+/** 小黄鱼体型：t ∈ [-1 尾, +1 头] 处的半宽（背腹方向） */
+function croakerHalfWidth(t, W) {
+  if (t >= 0) {
+    // 吻端钝尖，t≈0.2 处最宽
+    const k = Math.max(0, 1 - Math.pow(t, 2.6));
+    return W * 0.5 * (0.13 + 0.87 * Math.pow(k, 0.6));
+  }
+  // 尾柄收细
+  const k = Math.pow(Math.max(0, 1 + t), 0.85);
+  return W * 0.5 * (0.17 + 0.83 * k);
+}
+
+/** 网格曲面：fn(gx, gy) → [x, y, z]；flip=true 时绕序翻转（用于朝下的底面） */
+function gridSurface(NX, NY, fn, flip = false) {
+  const positions = [];
+  const uvs = [];
+  const indices = [];
+  for (let j = 0; j <= NY; j++) {
+    for (let i = 0; i <= NX; i++) {
+      const gx = (i / NX) * 2 - 1;
+      const gy = (j / NY) * 2 - 1;
+      const p = fn(gx, gy);
+      positions.push(p[0], p[1], p[2]);
+      uvs.push(gx * 0.5 + 0.5, gy * 0.5 + 0.5);
+    }
+  }
+  for (let j = 0; j < NY; j++) {
+    for (let i = 0; i < NX; i++) {
+      const a = j * (NX + 1) + i;
+      const b = a + 1;
+      const c = a + (NX + 1);
+      const d = c + 1;
+      if (flip) indices.push(a, d, b, a, c, d);
+      else indices.push(a, b, d, a, d, c);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * 小黄鱼（2026-12-06 重做）：原来是一块「鱼形饼干」（平挤出 + 两个黑点），完全不像鱼。
+ * 现在是圆润的鱼身（网格曲面，中间鼓、边缘收）+ 叉形尾鳍 + 背鳍小刺 + 胸鳍 + 眼白瞳孔。
+ * 俯视看到的是鱼的侧身：顶面 = 生鱼皮（银黄带鳞、侧线、鳃盖），底面 = 煎面（金黄焦香）。
+ */
 function buildCroakerMesh(textures, seed) {
   const group = new THREE.Group();
-  const L = 1.0 + (seed % 3) * 0.07;
-  const W = 0.34 + (seed % 2) * 0.03;
+  const L = 0.78 + (seed % 3) * 0.045;
+  const W = 0.28 + (seed % 2) * 0.025;
+  const T = 0.11 + (seed % 2) * 0.012;
   const hl = L * 0.5;
-  const shape = new THREE.Shape();
-  shape.moveTo(hl, 0);
-  shape.quadraticCurveTo(hl * 0.72, W * 0.62, hl * 0.18, W * 0.56);
-  shape.quadraticCurveTo(-hl * 0.42, W * 0.42, -hl * 0.6, W * 0.15);
-  shape.lineTo(-hl, W * 0.44);
-  shape.lineTo(-hl * 0.84, 0);
-  shape.lineTo(-hl, -W * 0.44);
-  shape.lineTo(-hl * 0.6, -W * 0.15);
-  shape.quadraticCurveTo(-hl * 0.42, -W * 0.42, hl * 0.18, -W * 0.56);
-  shape.quadraticCurveTo(hl * 0.72, -W * 0.62, hl, 0);
 
-  const depth = 0.1;
-  const bevel = 0.04;
-  const geo = new THREE.ExtrudeGeometry(shape, {
-    depth,
-    bevelEnabled: true,
-    bevelThickness: bevel,
-    bevelSize: bevel,
-    bevelSegments: 3,
-    curveSegments: 14,
-  });
-  geo.center();
-  normalizeUv(geo);
+  /** 鱼身表面高度（给定局部 x,y 处的顶面 z） */
+  const bodyZ = (x, y) => {
+    const gx = Math.max(-1, Math.min(1, x / hl));
+    const half = croakerHalfWidth(gx, W) || 1e-4;
+    const gy = Math.max(-1, Math.min(1, y / half));
+    const edge = Math.sqrt(Math.max(0, 1 - gy * gy));
+    const along = 1 - 0.5 * Math.pow(Math.abs(gx), 2.0);
+    return T * 0.5 * edge * along * (1 + 0.12 * gy);
+  };
+  const bodyFn = (sign) => (gx, gy) => [
+    gx * hl,
+    gy * croakerHalfWidth(gx, W),
+    sign *
+      T *
+      0.5 *
+      Math.sqrt(Math.max(0, 1 - gy * gy)) *
+      (1 - 0.5 * Math.pow(Math.abs(gx), 2.0)) *
+      (1 + 0.12 * gy),
+  ];
 
   const skinMat = new THREE.MeshStandardMaterial({
-    map: textures.skinMap,
-    roughness: 0.5,
-    metalness: 0.1,
+    map: textures.croakerSkinMap,
+    roughness: 0.42,
+    metalness: 0.16,
   });
-  // 生面（朝上那面）用偏黄的银白鱼身，煎面在底由 searMat 负责
-  const capMat = new THREE.MeshStandardMaterial({
-    map: textures.paleMap,
-    color: 0xf5e2a8,
-    roughness: 0.34,
-    metalness: 0.18,
-  });
-  const body = new THREE.Mesh(geo, [capMat, skinMat]);
-  body.castShadow = true;
-  body.receiveShadow = true;
-  group.add(body);
-
-  const eyeGeo = new THREE.SphereGeometry(0.03, 10, 8);
-  const eyeMat = new THREE.MeshStandardMaterial({ color: 0x1c1c1c, roughness: 0.3 });
-  for (const sy of [1, -1]) {
-    const eye = new THREE.Mesh(eyeGeo, eyeMat);
-    eye.position.set(hl * 0.7, sy * W * 0.22, depth * 0.5 + bevel);
-    group.add(eye);
-  }
-
-  const searGeo = new THREE.ShapeGeometry(shape, 14);
-  normalizeUv(searGeo);
-  searGeo.rotateY(Math.PI);
   const searMat = new THREE.MeshStandardMaterial({
     map: textures.searMap,
     roughness: 0.45,
     metalness: 0.02,
   });
-  const sear = new THREE.Mesh(searGeo, searMat);
-  sear.position.z = -(depth * 0.5 + bevel + 0.004);
-  group.add(sear);
 
-  const patch = makeTornPatch(textures.tornMap, 0.3, depth * 0.5 + bevel + 0.004, seed);
+  const top = new THREE.Mesh(gridSurface(40, 12, bodyFn(1), false), skinMat);
+  const bottom = new THREE.Mesh(gridSurface(40, 12, bodyFn(-1), true), searMat);
+  top.castShadow = true;
+  top.receiveShadow = true;
+  bottom.castShadow = true;
+  bottom.receiveShadow = true;
+  group.add(top, bottom);
+
+  // 鳍：薄薄一层黄褐色，煎过会变脆
+  const finMat = new THREE.MeshStandardMaterial({
+    color: 0xd9b96a,
+    roughness: 0.55,
+    metalness: 0.05,
+    side: THREE.DoubleSide,
+  });
+
+  // 尾鳍（叉形）
+  const x0 = -hl * 0.94;
+  const tl = L * 0.3;
+  const tail = new THREE.Shape();
+  tail.moveTo(x0 + 0.03, W * 0.1);
+  tail.quadraticCurveTo(x0 - tl * 0.45, W * 0.34, x0 - tl, W * 0.56);
+  tail.quadraticCurveTo(x0 - tl * 0.7, W * 0.17, x0 - tl * 0.55, 0);
+  tail.quadraticCurveTo(x0 - tl * 0.7, -W * 0.17, x0 - tl, -W * 0.56);
+  tail.quadraticCurveTo(x0 - tl * 0.45, -W * 0.34, x0 + 0.03, -W * 0.1);
+  tail.closePath();
+  const tailGeo = new THREE.ShapeGeometry(tail, 10);
+  normalizeUv(tailGeo);
+  group.add(new THREE.Mesh(tailGeo, finMat));
+
+  // 背鳍（沿背部的一排小刺）
+  const n = 7;
+  const dx0 = -hl * 0.55;
+  const dx1 = hl * 0.42;
+  const backY = (x) => croakerHalfWidth(x / hl, W) * 0.9;
+  const dorsal = new THREE.Shape();
+  dorsal.moveTo(dx0, backY(dx0));
+  for (let i = 0; i < n; i++) {
+    const xb = dx0 + ((dx1 - dx0) * (i + 0.5)) / n;
+    const xc = dx0 + ((dx1 - dx0) * (i + 1)) / n;
+    dorsal.lineTo(xb, backY(xb) + 0.05 * (1 - (i / n) * 0.45));
+    dorsal.lineTo(xc, backY(xc));
+  }
+  for (let i = n; i >= 0; i--) {
+    const x = dx0 + ((dx1 - dx0) * i) / n;
+    dorsal.lineTo(x, backY(x) - 0.035);
+  }
+  dorsal.closePath();
+  const dorsalGeo = new THREE.ShapeGeometry(dorsal, 4);
+  normalizeUv(dorsalGeo);
+  const dorsalMesh = new THREE.Mesh(dorsalGeo, finMat);
+  dorsalMesh.position.z = 0.004;
+  group.add(dorsalMesh);
+
+  // 胸鳍（贴在鱼身前部的小扇形）
+  const px = hl * 0.4;
+  const py = -W * 0.05;
+  const pec = new THREE.Shape();
+  pec.moveTo(px, py);
+  pec.quadraticCurveTo(px - 0.09, py - 0.07, px - 0.2, py - 0.13);
+  pec.quadraticCurveTo(px - 0.12, py - 0.02, px - 0.05, py + 0.05);
+  pec.closePath();
+  const pecGeo = new THREE.ShapeGeometry(pec, 8);
+  normalizeUv(pecGeo);
+  const pecMesh = new THREE.Mesh(pecGeo, finMat);
+  pecMesh.position.z = bodyZ(px - 0.08, py - 0.05) + 0.006;
+  group.add(pecMesh);
+
+  // 眼睛：眼白 + 瞳孔，上下两面都有（翻面后看到的是另一只眼）
+  const eyeWhiteGeo = new THREE.SphereGeometry(0.034, 12, 10);
+  const eyePupilGeo = new THREE.SphereGeometry(0.02, 10, 8);
+  const eyeWhiteMat = new THREE.MeshStandardMaterial({ color: 0xf7f2e2, roughness: 0.3 });
+  const eyePupilMat = new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.2 });
+  const ex = hl * 0.68;
+  const ey = W * 0.1;
+  const ez = bodyZ(ex, ey);
+  for (const sgn of [1, -1]) {
+    const white = new THREE.Mesh(eyeWhiteGeo, eyeWhiteMat);
+    white.position.set(ex, ey, sgn * (ez - 0.004));
+    const pupil = new THREE.Mesh(eyePupilGeo, eyePupilMat);
+    pupil.position.set(ex + 0.004, ey, sgn * (ez + 0.018));
+    group.add(white, pupil);
+  }
+
+  // 破皮面片（翻早了粘掉一块鱼皮）
+  const patch = makeTornPatch(textures.tornMap, 0.26, bodyZ(0, 0) + 0.004, seed);
   group.add(patch);
 
   return {
     group,
-    radius: hl * 0.82,
-    halfH: depth * 0.5 + bevel,
-    scorchMats: [capMat, searMat],
+    radius: hl * 0.84,
+    halfH: T * 0.5,
+    scorchMats: [skinMat, searMat],
     tornPatch: patch,
   };
 }
@@ -727,16 +834,21 @@ const CHUNK_LAYOUTS = {
     return out.map(([x, y]) => [x, y, (Math.random() - 0.5) * 0.9]);
   },
   croaker() {
-    // 8 条：中间 1 条 + 外圈 7 条首尾相接（挨得近，方便煎出锅巴）
+    // 16 条（2026-12-06 按作者要求加量）：中间 1 条 + 内圈 5 条 + 外圈 10 条，
+    // 首尾相接挨得近，方便煎出锅巴；鱼身也比原来小一号，才塞得下。
     const out = [[0, 0]];
-    for (let i = 0; i < 7; i++) {
-      const a = (i / 7) * Math.PI * 2 + 0.35;
-      out.push([Math.cos(a) * 1.16, Math.sin(a) * 1.16]);
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2 + 0.3;
+      out.push([Math.cos(a) * 0.72, Math.sin(a) * 0.72]);
+    }
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2 + 0.12;
+      out.push([Math.cos(a) * 1.46, Math.sin(a) * 1.46]);
     }
     return out.map(([x, y], i) => [
       x,
       y,
-      i === 0 ? 0.4 : Math.atan2(y, x) + Math.PI * 0.5 + (Math.random() - 0.5) * 0.25,
+      i === 0 ? 0.4 : Math.atan2(y, x) + Math.PI * 0.5 + (Math.random() - 0.5) * 0.22,
     ]);
   },
   pancake() {
@@ -756,6 +868,7 @@ export class LevelManager {
     this.callbacks = callbacks;
     this.fishTextures = createFishTextures();
     this.fishTextures.tornMap = createFishTornSkinTexture();
+    this.fishTextures.croakerSkinMap = createCroakerSkinTexture();
     // 食材通用凹凸（煎面/鱼皮/豆腐的气孔与起伏）与锅巴蕾丝纹理（灰度 + 透明气孔）
     this.foodBumpMap = createFoodBumpTexture();
     this.crustLaceMap = createCrustLaceTexture();
@@ -1093,7 +1206,7 @@ export class LevelManager {
         egg.airborne = true;
         this.state = 'failed';
         this.callbacks.onEarlyTearFail(
-          `翻早啦！熟度 ${Math.round(egg.cook * 100)}%（需 ≥${Math.round(EGG_TEAR_COOK * 100)}%）`,
+          '翻早啦！蛋白还没凝固',
           this.getHUDState()
         );
         return true;
@@ -1877,7 +1990,7 @@ export class LevelManager {
             item.spillMesh.visible = true;
             item.spillMesh.scale.set(0.95, 0.85, 1);
             this._fail(
-              `蛋黄磕破（熟度 ${Math.round(item.cook * 100)}%）· 颠轻点`,
+              '蛋黄磕破了 · 颠轻点',
               { cook: item.cook }
             );
             return;
@@ -1963,7 +2076,7 @@ export class LevelManager {
           this.callbacks.onHeatWarnPulse(this.heatRatio);
         }
         if (egg && !egg.flipped && egg.cook >= 1.0) {
-          this._fail('煎糊啦！熟度 100% 都没翻面', { cook: egg.cook });
+          this._fail('煎糊啦！一直没翻面', { cook: egg.cook });
           return;
         }
       } else if (this.chunkCfg) {
@@ -2116,19 +2229,14 @@ export class LevelManager {
       const total = this.items.length;
       const maxDrop = Math.floor(total * 0.18);
       if (droppedCount > maxDrop) {
-        this._fail(`蛋炒饭洒出 ${droppedCount} 粒（最多 ${maxDrop}）· 颠轻点`, {
+        this._fail('蛋炒饭洒出锅了 · 颠轻点', {
           dropped: droppedCount,
           maxDrop,
         });
         return;
       }
       if (this.riceCharRatio > RICE_CHAR_FAIL_RATIO) {
-        this._fail(
-          `炒糊啦（焦糊 ${Math.round(this.riceCharRatio * 100)}%）· 停手别超 ${
-            RICE_BURN_SECONDS
-          } 秒`,
-          { charRatio: this.riceCharRatio }
-        );
+        this._fail('炒糊啦 · 别停手太久', { charRatio: this.riceCharRatio });
         return;
       }
       // 得分跟着熟度走：每熟透 10% +10
@@ -2178,11 +2286,15 @@ export class LevelManager {
     return out;
   }
 
+  /**
+   * 底部状态条：只给一句很短的话，不折行、不列数字。
+   * 2026-12-06 按作者要求改：原来「做好 x/y 需≥z · 焦糊 a/b · 锅巴 n」太啰嗦，观众根本不看。
+   */
   getHUDState() {
     const meta = LEVEL_META[this.levelIndex] || LEVEL_META[0];
     if (this.kind === 'egg') {
       const egg = this.items[0];
-      const phase = egg && egg.flipped ? '已翻面' : egg && egg.detached ? '已脱锅·快翻' : '生液凝固中';
+      const phase = egg && egg.flipped ? '翻好了，等它煎香' : egg && egg.detached ? '脱锅了，该翻面' : '等蛋白凝固';
       return {
         bigNumber: meta.code,
         subStatus: `${meta.name} · ${phase}`,
@@ -2192,20 +2304,26 @@ export class LevelManager {
     }
     if (this.chunkCfg) {
       const cfg = this.chunkCfg;
-      const broken = cfg.breakFail > 0 && this.chunkBroken > 0 ? ` · 碎 ${this.chunkBroken}/${cfg.breakFail}` : '';
-      const crust = this._crustCount() > 0 ? ` · 锅巴 ${this._crustCount()}` : '';
+      const crustUp = this.crustGroups.some(
+        (g) => !g.flippedUp && g.members.some((m) => !m.dropped)
+      );
+      let tip = '还没达标，接着翻';
+      if (crustUp) tip = '粘成一片了，整片翻';
+      else if (cfg.needBothSides) tip = '两面都要煎到金黄';
+      else if (cfg.breakOnEarly) tip = '先定型再翻，翻早会破';
       return {
         bigNumber: meta.code,
-        subStatus: `${meta.name} · 做好 ${this.fishGolden}/${this.items.length} 需≥${cfg.goldenClear} · 焦糊 ${this.fishCharred}/${cfg.charFail}${broken}${crust}`,
+        subStatus: `${meta.name} · ${tip}`,
         score: this.score,
         heatRatio: this.heatRatio,
       };
     }
+    let tip = '勤颠别停手';
+    if (this.riceCharRatio > 0.08) tip = '要糊了，赶紧颠';
+    else if (this.riceDoneness >= 0.8) tip = '快出锅了';
     return {
       bigNumber: meta.code,
-      subStatus: `${meta.name} · 熟度 ${Math.round(this.riceDoneness * 100)}% · 焦糊 ${Math.round(
-        this.riceCharRatio * 100
-      )}%`,
+      subStatus: `${meta.name} · ${tip}`,
       score: this.score,
       heatRatio: this.heatRatio,
     };
