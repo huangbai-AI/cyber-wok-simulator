@@ -333,6 +333,42 @@ class SoundEngine {
     }
   }
 
+  /** 翻面成功「PERFECT」提示音：两声上扬的清脆叮 + 高频闪亮，连击越高音越高 */
+  playPerfect(combo = 1) {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const base = 784 * Math.pow(1.0595, Math.min(Math.max(combo - 1, 0), 7));
+    [base, base * 1.5].forEach((freq, i) => {
+      const t = now + i * 0.075;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.15, t + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.34);
+      osc.connect(g);
+      g.connect(this.master);
+      osc.start(t);
+      osc.stop(t + 0.36);
+
+      // 高八度泛音，闪一下
+      const o2 = this.ctx.createOscillator();
+      const g2 = this.ctx.createGain();
+      o2.type = 'sine';
+      o2.frequency.setValueAtTime(freq * 2, t);
+      g2.gain.setValueAtTime(0.001, t);
+      g2.gain.linearRampToValueAtTime(0.07, t + 0.01);
+      g2.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+      o2.connect(g2);
+      g2.connect(this.master);
+      o2.start(t);
+      o2.stop(t + 0.22);
+    });
+    this.sizzleBoost = Math.max(this.sizzleBoost, 0.5);
+    this.vibrate([12, 22, 18]);
+  }
+
   /** 过关清脆叮咚和弦 */
   playClear() {
     if (!this.ctx) return;

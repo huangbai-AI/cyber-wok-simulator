@@ -325,3 +325,25 @@ git push origin main
 - 根因：`src/main.js` 主循环 `const dt = Math.min((now - prevTime)/1000, 0.05)` **没有下界**。初始化（生成贴图等）阻塞了 2 秒多，首帧 rAF 时间戳早于初始化末尾取的 `prevTime`，于是第一帧 dt ≈ -2.3s；`levels.js` 里 `item.age += step` 被加成一个负数，`uSpread = 0.84 + 0.16 * (1 - exp(-age/0.09))` 直接变成 -9e8，蛋清顶点着色器 `rr = fluidR * uSpread` 炸开。
 - 修法：`dt = Math.max(0, Math.min(..., 0.05))`；`item.age = Math.max(0, item.age + step)`；`oil.js` 里 `uEggSpread` 再钳到 [0.5, 1.2] 兜底。
 - ⚠️ 之前所有截图脚本都是先 `loadLevel(0)` 重建一遍蛋，所以一直没暴露；验收脚本 `accept12.mjs` 直接用首屏才抓到。
+
+---
+
+## 3.4 第十三轮：翻面成功「PERFECT」音效 + 弹出效果
+
+用户要求：每次翻完（翻面成功）要有一个 perfect 音效 + 一个弹出来的效果，让每一关都有强反馈。
+
+**触发点（src/levels.js）**
+- 新增 `_firePerfect(count, wx, wy)`：700ms 内只触发一次（整片锅巴一次只弹一次），5 秒内连续成功累计 `perfectCombo`，通过新回调 `onPerfectFlip(count, wx, wy, combo)` 通知外部。
+- 块状关卡：`goldenCount > prevGoldenFishCount && airborneCount === 0`（翻面落锅后煎面开始上色）时触发。
+- 荷包蛋：`!egg.airborne && _isFlippedUp(egg) && levelTosses > 0` 且 `eggFlippedHold === 0`（翻面成功那一刻）触发。
+- 过关：`_clear()` 已有 `onLevelClear`，在 main.js 里延后 460ms 再弹大号「完美出锅」，避免和翻面的 PERFECT 叠在一起。
+
+**音效（src/audio.js）**
+- `playPerfect(combo)`：两声上扬的三角波叮（`784Hz × 1.0595^(combo-1)` 起步，第二个音 ×1.5）+ 高八度正弦泛音闪一下；连击越高音越高（最多升 7 个半音）。同时 `sizzleBoost = 0.5`、震动 `[12, 22, 18]`。
+
+**弹出效果（src/main.js + src/style.css）**
+- `spawnPerfectPop(worldX, worldY, combo, big)`：把锅内坐标投影到屏幕，在 `#float-layer` 里插一个扩散金环 `.perfect-ring` + 大字 `.perfect-pop`；文字是 `PERFECT` / `PERFECT ×N`（连击）/ `完美出锅`（过关 big）。
+- 样式要点：`-webkit-text-stroke: 7px` + **`paint-order: stroke fill`**（描边画在填充后面，字不被描边吃掉），填充 `#fffbe0`，配 `0 3px 0 #a35400` 立体阴影；动画 `perfectPop`（0.3 → 1.2 → 1 弹出，再上飘淡出）。
+- `onPerfectFlip` 里同时 `oil.kick(0.7)` + 食材位置 `particles.burstSparks`（>20 块时按 1/3 抽样）。
+
+**验证**：`wok-test/perfect14.mjs`（鱼块关翻面 → PERFECT 弹出 + 音效调用 + 峰值）、`perfect15.mjs`（MutationObserver 确认 float-layer 依次新增 `perfect-ring`/`perfect-pop`/`perfect-ring big`/`perfect-pop big`）、`popstyle.mjs`（单独注入元素截样式图）、`smoke12.mjs`（六关 0 error）。

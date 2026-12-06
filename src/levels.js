@@ -1068,6 +1068,10 @@ export class LevelManager {
     this.levelTosses = 0;
     this.eggFlippedHold = 0;
     this.lastLandSoundAt = 0;
+    // 「PERFECT」反馈：同一片锅巴一次只弹一次，连续成功会累计连击
+    this._lastPerfectAt = 0;
+    this._lastPerfectComboAt = 0;
+    this.perfectCombo = 0;
     this.clearedLevels = new Set();
 
     // 体感倾斜状态（-1 ~ 1）
@@ -2522,6 +2526,7 @@ export class LevelManager {
       }
       this.callbacks.onProgressUpdate(this.getHUDState());
       if (!egg.airborne && this._isFlippedUp(egg) && this.levelTosses > 0) {
+        if (this.eggFlippedHold === 0) this._firePerfect(1, egg.pos.x, egg.pos.y);
         this.eggFlippedHold += step;
         if (this.eggFlippedHold >= 0.36) {
           this.score += 100;
@@ -2546,10 +2551,13 @@ export class LevelManager {
       }
       const goldenCount = this.fishGolden;
       if (goldenCount > this.prevGoldenFishCount && airborneCount === 0) {
-        const gained = (goldenCount - this.prevGoldenFishCount) * cfg.perGolden;
+        const newly = goldenCount - this.prevGoldenFishCount;
+        const gained = newly * cfg.perGolden;
         this.score += gained;
         this.prevGoldenFishCount = goldenCount;
         this.callbacks.onScoreBonus(gained, this.getHUDState());
+        // 翻面成功：整片锅巴落回锅里、煎面开始上色 → 弹 PERFECT
+        this._firePerfect(newly, 0, 0.15);
       }
       this.callbacks.onProgressUpdate(this.getHUDState());
       if (this.levelTosses > 0 && airborneCount === 0 && goldenCount >= cfg.goldenClear) {
@@ -2583,6 +2591,18 @@ export class LevelManager {
         this.score += 60;
         this._clear('粒粒金黄出锅气！+60');
       }
+    }
+  }
+
+  /** 翻面成功 → 通知外部弹「PERFECT」+ 音效（700ms 内只触发一次，连续翻面累计连击） */
+  _firePerfect(count = 1, wx = 0, wy = 0) {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (now - this._lastPerfectAt < 700) return;
+    this._lastPerfectAt = now;
+    this.perfectCombo = now - this._lastPerfectComboAt < 5000 ? this.perfectCombo + 1 : 1;
+    this._lastPerfectComboAt = now;
+    if (this.callbacks.onPerfectFlip) {
+      this.callbacks.onPerfectFlip(count, wx, wy, this.perfectCombo);
     }
   }
 

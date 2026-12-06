@@ -436,3 +436,80 @@ body {
 .replay-btn:active {
   transform: scale(0.95);
 }
+
+
+/* 翻面成功「PERFECT」弹出效果 */
+.perfect-pop {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  font-size: 34px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: #fffbe0;
+  /* 粗描边画在填充后面（paint-order），字本身不被描边吃掉 */
+  -webkit-text-stroke: 7px #c26a00;
+  paint-order: stroke fill;
+  text-shadow: 0 3px 0 #a35400, 0 8px 20px rgba(96, 44, 0, 0.5);
+  white-space: nowrap;
+  animation: perfectPop 0.95s cubic-bezier(0.2, 1.5, 0.3, 1) forwards;
+}
+
+.perfect-pop.big {
+  font-size: 46px;
+  letter-spacing: 0.1em;
+  -webkit-text-stroke: 9px #c26a00;
+  animation: perfectPop 1.45s cubic-bezier(0.2, 1.5, 0.3, 1) forwards;
+}
+
+.perfect-ring {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 4px solid rgba(255, 214, 102, 0.95);
+  box-shadow: 0 0 18px rgba(255, 190, 60, 0.55);
+  transform: translate(-50%, -50%);
+  animation: perfectRing 0.6s cubic-bezier(0.16, 0.84, 0.44, 1) forwards;
+}
+
+.perfect-ring.big {
+  border-color: rgba(255, 226, 130, 0.98);
+  animation: perfectRing 0.88s cubic-bezier(0.16, 0.84, 0.44, 1) forwards;
+}
+
+@keyframes perfectPop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.3) rotate(-9deg);
+  }
+  20% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.2) rotate(-5deg);
+  }
+  36% {
+    transform: translate(-50%, -50%) scale(1) rotate(-5deg);
+  }
+  74% {
+    opacity: 1;
+    transform: translate(-50%, -62%) scale(1) rotate(-5deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -96%) scale(1.05) rotate(-5deg);
+  }
+}
+
+@keyframes perfectRing {
+  0% {
+    opacity: 0.95;
+    width: 24px;
+    height: 24px;
+    border-width: 5px;
+  }
+  100% {
+    opacity: 0;
+    width: 210px;
+    height: 210px;
+    border-width: 1px;
+  }
+}

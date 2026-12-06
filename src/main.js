@@ -206,6 +206,32 @@ function spawnFloatScore(text, isMinus, worldX = 0, worldY = 0) {
   setTimeout(() => el.remove(), 1120);
 }
 
+/**
+ * 翻面成功「PERFECT」弹出效果：一圈扩散的金环 + 大字弹出 + 油星爆一下
+ * big = 过关时的大号版本（更大、更久）
+ */
+function spawnPerfectPop(worldX = 0, worldY = 0.15, combo = 1, big = false) {
+  const v = new THREE.Vector3(worldX, PAN_CENTER_Y + worldY, 0.2);
+  v.project(camera);
+  const px = Math.max(70, Math.min(window.innerWidth - 70, (v.x * 0.5 + 0.5) * window.innerWidth));
+  const py = Math.max(120, Math.min(window.innerHeight - 140, (-v.y * 0.5 + 0.5) * window.innerHeight));
+
+  const ring = document.createElement('div');
+  ring.className = `perfect-ring${big ? ' big' : ''}`;
+  ring.style.left = `${px}px`;
+  ring.style.top = `${py}px`;
+  floatLayerEl.appendChild(ring);
+  setTimeout(() => ring.remove(), big ? 900 : 620);
+
+  const el = document.createElement('div');
+  el.className = `perfect-pop${big ? ' big' : ''}`;
+  el.textContent = big ? '完美出锅' : combo > 1 ? `PERFECT ×${combo}` : 'PERFECT';
+  el.style.left = `${px}px`;
+  el.style.top = `${py}px`;
+  floatLayerEl.appendChild(el);
+  setTimeout(() => el.remove(), big ? 1500 : 1000);
+}
+
 function syncDots(activeIdx) {
   dots.forEach((dot, i) => {
     dot.classList.toggle('active', i === activeIdx);
@@ -338,6 +364,18 @@ const levels = new LevelManager(scene, {
   onHeatWarnPulse() {
     sound.playHeatWarn();
   },
+  onPerfectFlip(count, wx, wy, combo) {
+    sound.playPerfect(combo);
+    spawnPerfectPop(wx, wy, combo, false);
+    oil.kick(0.7);
+    // 翻面成功的油星爆一下（食材多时抽样，避免过量）
+    const stride = levels.items.length > 20 ? 3 : 1;
+    for (let i = 0; i < levels.items.length; i += stride) {
+      const it = levels.items[i];
+      if (it.dropped || it.airborne) continue;
+      particles.burstSparks(it.pos.x, it.pos.y, it.pos.z, 4, 1);
+    }
+  },
   onSparkBurst(x, y, z, intensity) {
     particles.burstSparks(x, y, z, Math.round(4 + intensity * 10), 0.8 + intensity * 0.7);
     sound.playSizzleBurst(intensity);
@@ -359,6 +397,8 @@ const levels = new LevelManager(scene, {
     syncDots(idx);
     setScoreBadge(summary.score);
     showToast(msg, 'good', 2000);
+    // 过关的强反馈：延后一点，避免和翻面的 PERFECT 叠在一起
+    setTimeout(() => spawnPerfectPop(0, 0.1, 1, true), 460);
     clearTimeout(autoAdvanceTimer);
     if (idx < LEVEL_META.length - 1) {
       autoAdvanceTimer = setTimeout(() => {
