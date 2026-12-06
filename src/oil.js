@@ -85,11 +85,12 @@ const FRAG = /* glsl */ `
     return fract(p.x * p.y);
   }
 
-  // 食材场：x = 贴着食材边缘的滋滋带，y = 周围一圈亮油，z = 紧贴边缘的细密泡沫
-  vec3 foodField(vec2 p) {
+  // 食材场：x = 贴着食材边缘的滋滋带，y = 周围一圈亮油，z = 紧贴边缘的细密泡沫，w = 在食材正下方
+  vec4 foodField(vec2 p) {
     float edge = 0.0;
     float halo = 0.0;
     float foam = 0.0;
+    float under = 0.0;
     for (int i = 0; i < MAX_FOOD; i++) {
       if (i >= uCount) break;
       vec2 d = p - uFoodA[i].xy;
@@ -98,8 +99,9 @@ const FRAG = /* glsl */ `
       edge = max(edge, 1.0 - smoothstep(0.0, 0.36, dist));
       halo = max(halo, 1.0 - smoothstep(0.0, 0.72, dist));
       foam = max(foam, 1.0 - smoothstep(0.0, 0.13, dist));
+      under = max(under, 1.0 - smoothstep(-0.04, 0.02, dist));
     }
-    return vec3(edge, halo, foam);
+    return vec4(edge, halo, foam, under);
   }
 
   // 一层油泡：每个格子一个泡，位置/大小/相位都随机；density 越高亮起的格子越多
@@ -138,14 +140,18 @@ const FRAG = /* glsl */ `
     vec2 p = vP - uTilt * 0.42; // 油往低的一侧流
     float r = length(p) / uRadius;
     float rim = 1.0 - smoothstep(0.66, 1.0, r);
-    vec3 ff = foodField(p);
+    vec4 ff = foodField(p);
     float near = ff.x;
     float halo = ff.y;
     float foamBand = ff.z;
+    float under = ff.w;
 
-    // 油膜：离食材远的地方几乎看不出油，靠近食材才有一圈亮油
-    vec3 oil = mix(vec3(1.0, 0.9, 0.56), vec3(0.99, 0.76, 0.24), halo);
-    float alpha = (0.035 + 0.19 * halo + 0.13 * near) * rim;
+    // 锅底本来就有一层油：食材全被颠到空中时也看得见（只是不冒泡）
+    float pool = 1.0 - smoothstep(0.5, 0.96, r);
+
+    // 油膜：锅心一层薄油，靠近食材再亮一圈；离食材远的地方油很少
+    vec3 oil = mix(vec3(1.0, 0.9, 0.56), vec3(0.99, 0.76, 0.24), max(halo, pool * 0.75));
+    float alpha = (0.2 * pool + 0.19 * halo + 0.13 * near) * rim;
 
     // 油面高光（跟着倾斜走）
     vec2 q = p - vec2(-0.5, 0.45) - uTilt * 0.8;
@@ -153,7 +159,7 @@ const FRAG = /* glsl */ `
     float w1 = sin(p.x * 2.6 + p.y * 1.3 + uTime * 1.1);
     float w2 = sin(p.x * -1.9 + p.y * 3.1 - uTime * 0.8);
     float ripple = smoothstep(0.6, 1.0, w1 * w2 * 0.5 + 0.5);
-    float spec = clamp(soft * 0.4 + ripple * 0.25, 0.0, 1.0) * (0.2 + 0.8 * halo);
+    float spec = clamp(soft * 0.4 + ripple * 0.25, 0.0, 1.0) * (0.35 + 0.65 * max(halo, pool * 0.85));
     oil = mix(oil, vec3(1.0, 0.97, 0.82), spec);
     alpha = max(alpha, spec * 0.4 * rim);
 
@@ -164,13 +170,16 @@ const FRAG = /* glsl */ `
     alpha = max(alpha, foam * 0.75);
 
     // 油泡：只在食材边缘滋啦（极细的泡沫 + 细泡 + 偶尔一个大泡）
-    float density = clamp(near * 1.15 * (0.5 + 0.42 * uSizzle) + 0.02 * halo, 0.0, 0.9);
+    float density = clamp(near * 1.15 * (0.5 + 0.42 * uSizzle) + 0.02 * halo + 0.11 * pool * (1.0 - near), 0.0, 0.9);
     float b = bubbleLayer(p + 1.9, 0.1, 9.0, uTime * 2.6, density) * 0.85
             + bubbleLayer(p, 0.2, 1.0, uTime * 1.7, density) * 1.0
             + bubbleLayer(p + 3.7, 0.34, 5.0, uTime * 1.15, density * 0.6);
     b = clamp(b, 0.0, 1.0) * rim;
     oil = mix(oil, vec3(1.0, 0.99, 0.95), clamp(b, 0.0, 1.0) * 0.9);
     alpha = max(alpha, clamp(b, 0.0, 1.0) * 0.86);
+
+    // 食材正下方不画油：半透明的蛋清会被油染色，保留食材原本的色泽
+    alpha *= 1.0 - under;
 
     gl_FragColor = vec4(oil, alpha);
   }
@@ -202,7 +211,7 @@ export class PanOil {
       side: THREE.DoubleSide,
     });
     this.mesh = new THREE.Mesh(buildOilGeometry(), mat);
-    this.mesh.renderOrder = 1;
+    this.mesh.renderOrder = -1; // 先于其它半透明物体（蛋清）绘制，避免盖在食材上
     this.sizzle = 0.35;
     this.boost = 0;
     this._q = new THREE.Quaternion();
@@ -230,7 +239,8 @@ export class PanOil {
         let hw;
         let hl;
         if (it.kind === 'egg') {
-          hw = hl = it.fluid && it.fluid.meanRadius ? it.fluid.meanRadius : 0.85;
+          // 蛋清形状不规则，比平均半径略放大一点，避免油从半透明蛋清里透出来
+          hw = hl = (it.fluid && it.fluid.meanRadius ? it.fluid.meanRadius : 0.85) * 1.12;
         } else {
           hw = it.halfW ?? it.radius ?? 0.3;
           hl = it.halfL ?? it.radius ?? 0.3;

@@ -283,3 +283,15 @@ git push origin main
 **已安装的小红书开发/发布技能位置**（后续 AI 可直接读取）：
 - [minitool-zip-builder/SKILL.md](file:///Users/a1/.gemini/config/skills/minitool-zip-builder/SKILL.md)
 - [redapp-cli/SKILL.md](file:///Users/a1/.gemini/config/skills/redapp-cli/SKILL.md)
+
+---
+
+## 3.2 第十一轮：油层常驻 + 生蛋色泽修复（src/oil.js）
+
+用户反馈两点：①食材被颠到空中时锅里的油整个消失；②有油时半透明生蛋清颜色被染怪。
+
+- **`foodField()` 返回值 `vec3` → `vec4`**：第 4 分量 `under = 1 - smoothstep(-0.04, 0.02, dist)`，即「食材 footprint 正下方」。`main()` 末尾 `alpha *= 1.0 - under` —— 食材正下方不画油，半透明蛋清不再被油染色，恢复原有色泽。
+- **常驻锅底油**：新增 `float pool = 1.0 - smoothstep(0.5, 0.96, r)`（锅心一片）。`alpha = (0.2 * pool + 0.19 * halo + 0.13 * near) * rim`；高光 `spec` 改成 `*(0.35 + 0.65 * max(halo, pool * 0.85))`；油泡密度补 `+ 0.11 * pool * (1.0 - near)`。**食材全在空中（uCount = 0）时也看得见一层薄油 + 零星油泡，只是不再贴着食材滋啦。**
+- **`this.mesh.renderOrder` 从 `1` 改成 `-1`**：油层先于其它半透明物体（蛋清）绘制，避免油盖在半透明食材上。坑：蛋清是 transparent 且不写深度，油层 renderOrder 更大时会直接画在蛋清上面染色。
+- **蛋的 footprint 放大 1.12 倍**（`meanRadius * 1.12`）：蛋清形状不规则，用平均半径会漏出一圈油从半透明蛋清里透出来。
+- 验证：`wok-test/oil5.mjs`（豆腐/蛋抓空中帧，uCount=0 时油仍在）、`oil6.mjs`（生蛋半透明色泽）。
