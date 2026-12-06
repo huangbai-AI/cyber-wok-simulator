@@ -6,6 +6,7 @@ import { buildWokRig, PAN_CENTER_Y } from './wokBuilder.js';
 import { LevelManager, LEVEL_META } from './levels.js';
 import { WokInputController } from './sensors.js';
 import { PanParticles } from './particles.js';
+import { installCheatSwipe, CHEAT_SWIPE } from './cheat.js';
 
 const appEl = document.getElementById('app');
 const dangerBgEl = document.getElementById('danger-bg');
@@ -124,7 +125,7 @@ function syncChromeColor(redAlpha) {
 let lastNumberTint = '';
 
 function tintBigNumber(ratio) {
-  if (levels.levelIndex === 0) {
+  if (levels.kind === 'egg') {
     if (lastNumberTint !== '') {
       counterEl.style.color = '';
       counterEl.style.textShadow = '';
@@ -293,8 +294,8 @@ const levels = new LevelManager(scene, {
   onHeatChange(ratio, isWarning) {
     const charSourceCount = levels.getCharSources().length;
     // 第一关 0.67 起泛红、第二/三关 0.48 起泛红，保证各关警报节奏准确
-    const startRatio = levels.levelIndex === 0 ? 0.67 : 0.48;
-    const span = levels.levelIndex === 0 ? 0.3 : 0.44;
+    const startRatio = levels.kind === 'egg' ? 0.67 : 0.48;
+    const span = levels.kind === 'egg' ? 0.3 : 0.44;
     const redAlpha =
       ratio <= startRatio ? 0 : Math.min(0.96, ((ratio - startRatio) / span) * 0.96);
     dangerBgEl.style.opacity = redAlpha.toFixed(3);
@@ -304,7 +305,7 @@ const levels = new LevelManager(scene, {
     tintBigNumber(ratio);
 
     // 糊锅区间开始冒焦烟，越糊越浓
-    const smokeStart = levels.levelIndex === 0 ? 0.72 : 0.56;
+    const smokeStart = levels.kind === 'egg' ? 0.72 : 0.56;
     const smokeLevel =
       ratio <= smokeStart ? 0 : Math.min(1, (ratio - smokeStart) / (1 - smokeStart));
     // 有正在焦糊的食材时，焦烟主要从食材位置升起（见 animate 里的 emitSmokeAt），锅底随机烟减弱
@@ -422,6 +423,21 @@ dots.forEach((dot) => {
   });
 });
 
+// 测试用作弊：锅柄区之外左右滑直接切关（正式发布时删掉这一段 + cheat.js）
+const cheatBadge = document.getElementById('cheat-badge');
+if (cheatBadge) cheatBadge.hidden = !CHEAT_SWIPE;
+if (CHEAT_SWIPE) {
+  installCheatSwipe({
+    getLevelCount: () => LEVEL_META.length,
+    getLevelIndex: () => levels.levelIndex,
+    onSwitch: (next) => {
+      sound.unlock();
+      levels.loadLevel(next);
+      showToast(`测试模式 · 第 ${next + 1} 关 ${LEVEL_META[next].name}`, 'good', 1800);
+    },
+  });
+}
+
 replayBtn.addEventListener('click', () => {
   sound.unlock();
   levels.resetGame();
@@ -537,6 +553,10 @@ window.__WOK_APP__ = {
       sear: levels.items.map((it) => Number((it.sear || 0).toFixed(2))),
       rotX: levels.items.map((it) => Number(it.rot.x.toFixed(2))),
       airborneFlags: levels.items.map((it) => it.airborne),
+      // 蛋清自发外流：平均半径 / 初始平均半径（1 = 还没摊开）与最远液舌
+      eggCook: levels.items[0] && levels.items[0].kind === 'egg' ? Number((levels.items[0].cook || 0).toFixed(3)) : null,
+      eggSpread: levels.items[0] && levels.items[0].fluid ? Number(levels.items[0].fluid.spreadRatio.toFixed(3)) : null,
+      eggReach: levels.items[0] && levels.items[0].fluid ? Number(levels.items[0].fluid.reach.toFixed(3)) : null,
     },
     hud: levels.getHUDState(),
   }),

@@ -132,6 +132,24 @@ body {
   background: #ffd75e;
 }
 
+/* 测试模式标记（左右滑切关作弊生效时显示；正式发布时随 cheat.js 一起删掉） */
+.cheat-badge {
+  margin-left: 2px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.55);
+  color: rgba(42, 66, 34, 0.72);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.cheat-badge[hidden] {
+  display: none;
+}
+
 /* 底部唯一信息条：平时 = 关卡进度 + 校准；有消息时整条换成消息 */
 .bottom-bar {
   position: fixed;

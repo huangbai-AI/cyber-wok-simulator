@@ -137,6 +137,10 @@ const EGG_VERTEX_SHADER = /* glsl */ `
     vThin = thin;
     pos.z *= mix(1.0, thin, 0.75);
 
+    // 2.5 蛋清外缘略厚的一圈（真实煎蛋蛋白边缘会鼓一圈，煎熟后更明显）
+    float rimBump = exp(-pow((aRadial - 0.9) / 0.075, 2.0)) * 0.017 * (1.0 - uFluidity * 0.55);
+    pos.z += max(aSide, 0.0) * rimBump;
+
     // 3. 瞬时粘稠果冻晃动与表面液态涟漪（仅在未凝固时生效）
     float ripple = sin(uTime * 6.2 + segAngle * 3.0 + uSeed) * 0.026
                  + cos(uTime * 4.3 - aRadial * 7.0 + uSeed * 1.6) * 0.018;
@@ -284,8 +288,11 @@ const EGG_FRAGMENT_SHADER = /* glsl */ `
 
     // 水润湿亮高光（生蛋液像流动玻璃胶，熟后变成柔润奶白）
     float specPower = mix(76.0, 20.0, solid);
-    float specStrength = mix(0.74, 0.18, solid) * (1.0 - burnAmt * 0.75);
+    float specStrength = mix(0.95, 0.18, solid) * (1.0 - burnAmt * 0.75);
     float spec = pow(max(dot(N, H), 0.0), specPower) * specStrength;
+    // 生蛋液整片湿亮：再叠一层很宽的水光，避免只有一个小高光点
+    float wetSheen = pow(max(dot(N, H), 0.0), 9.0) * 0.2 * (1.0 - solid);
+    spec += wetSheen;
 
     // 生蛋液边缘一圈微弱折射亮边（菲涅尔湿感）
     float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.0) * (1.0 - solid) * 0.32;
@@ -294,10 +301,11 @@ const EGG_FRAGMENT_SHADER = /* glsl */ `
     float rimShade = 1.0 - smoothstep(0.78, 1.0, vRadial) * 0.12;
     vec3 finalRgb = baseCol * diff * rimShade + vec3(1.0, 0.99, 0.95) * (spec + fresnel);
 
-    // 透明度：生蛋清外圈更清透（0.28），中心厚蛋白（0.48），凝固后彻底不透明（0.99）
-    float rawAlpha = mix(0.48, 0.28, smoothstep(0.2, 0.92, vRadial));
+    // 透明度：生蛋清外圈更清透（0.46），中心厚蛋白（0.74），凝固后彻底不透明（0.99）
+    // （太透会在深色锅底上读成一片"影子"，所以比纯清透的生蛋白更乳浊一些）
+    float rawAlpha = mix(0.74, 0.46, smoothstep(0.2, 0.92, vRadial));
     // 被拉长的液舌更薄更透
-    rawAlpha *= mix(0.56, 1.0, smoothstep(0.42, 0.95, vThin));
+    rawAlpha *= mix(0.7, 1.0, smoothstep(0.42, 0.95, vThin));
     float alpha = mix(rawAlpha, 0.99, solid);
     alpha *= 1.0 - smoothstep(0.96, 1.0, vRadial) * 0.26;
 
@@ -313,7 +321,7 @@ export function createCookingEgg({ scale = 1.0, seed = 0 } = {}) {
   const uniforms = {
     uTime: { value: 0 },
     uCook: { value: 0 },
-    uSpread: { value: 0.62 },
+    uSpread: { value: 0.84 },
     uFluidity: { value: 1.0 },
     uTear: { value: 0.0 },
     uTilt: { value: new THREE.Vector2(0, 0) },

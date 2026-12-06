@@ -321,3 +321,111 @@ export function createThumbDimpleTexture() {
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
+
+/**
+ * 食材通用凹凸贴图（多尺度起伏 + 细颗粒 + 气孔），让煎面/鱼皮/豆腐不再像塑料。
+ * 灰度图，颜色由材质 color 决定；UV 已按整块归一化到 0~1。
+ */
+export function createFoodBumpTexture() {
+  const size = 256;
+  const canvas = makeCanvas(size, size);
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#808080';
+  ctx.fillRect(0, 0, size, size);
+
+  // 大尺度起伏（煎面鼓包 / 鱼皮不平）
+  for (let i = 0; i < 70; i++) {
+    const x = Math.random() * size;
+    const y = Math.random() * size;
+    const r = 12 + Math.random() * 26;
+    const v = Math.random() > 0.5 ? 255 : 0;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, `rgba(${v}, ${v}, ${v}, 0.17)`);
+    g.addColorStop(1, `rgba(${v}, ${v}, ${v}, 0)`);
+    ctx.fillStyle = g;
+    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+
+  // 细颗粒
+  for (let i = 0; i < 5200; i++) {
+    const x = Math.random() * size;
+    const y = Math.random() * size;
+    const r = 0.6 + Math.random() * 1.6;
+    const v = 86 + Math.floor(Math.random() * 96);
+    ctx.fillStyle = `rgba(${v}, ${v}, ${v}, 0.5)`;
+    ctx.fillRect(x, y, r, r);
+  }
+
+  // 气孔小凹坑（热油煎出的蜂窝感）
+  for (let i = 0; i < 110; i++) {
+    const x = Math.random() * size;
+    const y = Math.random() * size;
+    const r = 1.4 + Math.random() * 3.6;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, 'rgba(0, 0, 0, 0.6)');
+    g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  return tex;
+}
+
+/**
+ * 锅巴蕾丝纹理：灰度亮度 + 透明气孔（蕾丝感），颜色由材质 color 决定，
+ * 这样「越煎越焦」的变色逻辑不用改。
+ */
+export function createCrustLaceTexture() {
+  const size = 256;
+  const canvas = makeCanvas(size, size);
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, size, size);
+
+  // 1. 不规则焦黄底
+  for (let i = 0; i < 300; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const r = Math.sqrt(Math.random()) * size * 0.5;
+    const x = size / 2 + Math.cos(a) * r;
+    const y = size / 2 + Math.sin(a) * r;
+    const rad = 5 + Math.random() * 15;
+    const v = 150 + Math.floor(Math.random() * 105);
+    ctx.fillStyle = `rgba(${v}, ${v}, ${v}, 0.92)`;
+    ctx.beginPath();
+    ctx.arc(x, y, rad, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 2. 深色焦斑
+  for (let i = 0; i < 90; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const r = Math.sqrt(Math.random()) * size * 0.5;
+    const x = size / 2 + Math.cos(a) * r;
+    const y = size / 2 + Math.sin(a) * r;
+    const rad = 2 + Math.random() * 7;
+    ctx.fillStyle = `rgba(70, 70, 70, ${0.25 + Math.random() * 0.35})`;
+    ctx.beginPath();
+    ctx.arc(x, y, rad, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 3. 气孔：挖成透明洞 → 蕾丝锅巴
+  ctx.globalCompositeOperation = 'destination-out';
+  for (let i = 0; i < 150; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const r = Math.sqrt(Math.random()) * size * 0.48;
+    const x = size / 2 + Math.cos(a) * r;
+    const y = size / 2 + Math.sin(a) * r;
+    const rad = 1.4 + Math.random() * 5.2;
+    ctx.fillStyle = `rgba(0, 0, 0, ${0.55 + Math.random() * 0.45})`;
+    ctx.beginPath();
+    ctx.arc(x, y, rad, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalCompositeOperation = 'source-over';
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}

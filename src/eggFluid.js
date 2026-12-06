@@ -8,6 +8,13 @@
  * 场函数使用紧支撑核 (1 - (d/R)^2)^3：轮廓被球的影响半径严格界定，
  * 不会像 1/d^2 那样无限拖尾导致蛋清无限摊开。
  * 流动以「面积守恒 + 邻球排斥 + 弱向心」维持蛋清池不散不塌，流过的地方基本不回弹（真实粘稠液体）。
+ *
+ * 2026-12-06 新增「蛋清自发外流」：
+ * 蛋清下锅后不靠倾斜也会自己往外摊——这是粘性重力流（viscous gravity current）的经典行为，
+ * 半径按 R ∝ t^(1/8) 缓慢增长（Huppert 1982，参考 arXiv:2508.01053 的实验与理论综述），
+ * 且最开始有一段很快的惯性摊开阶段。实现上让「面积守恒」的目标半径随时间按两段式曲线增长：
+ *   目标平均半径 = 初始 × (1 + 总量 × (快摊占比 × (1 - e^(-t/τ)) + 蠕变占比 × (t/t0)^(1/8)))
+ * 液舌球比环绕球摊得更远（带随机偏置），所以边缘会自然长出长短不一的液舌。
  */
 
 export const EGG_SEGS = 52;
@@ -17,8 +24,30 @@ const RAY_STEPS = 26;
 /** 蛋清轮廓到蛋黄的最小距离（保证蛋黄始终被蛋白裹住） */
 const YOLK_GUARD = 0.52;
 
-function makeBall(x, y, R, w, role) {
-  return { x, y, vx: 0, vy: 0, R, w, role };
+/** 蛋清自发外流参数（粘性重力流：快摊 + R ∝ t^(1/8) 蠕变） */
+const SPREAD_TOTAL = 0.55;
+const SPREAD_FAST_TAU = 0.32;
+const SPREAD_FAST_SHARE = 0.68;
+const SPREAD_SLOW_T0 = 2.0;
+const SPREAD_SLOW_SHARE = 0.32;
+
+/** 摊开进度：0 → 约 1（快摊阶段 0.68 + 粘性蠕变 0.32） */
+function spreadProgress(t) {
+  const fast = 1 - Math.exp(-t / SPREAD_FAST_TAU);
+  const slow = Math.min(1.6, Math.pow(Math.max(0, t) / SPREAD_SLOW_T0, 0.125));
+  return SPREAD_FAST_SHARE * fast + SPREAD_SLOW_SHARE * slow;
+}
+
+/** 目标球群摊开量随时间增长（t 为下锅后经过的秒数） */
+function spreadTarget(base, t) {
+  return base * (1 + SPREAD_TOTAL * spreadProgress(t));
+}
+
+/** 摊开时球半径同步变大：蛋清体积守恒 → 摊得越开越薄（厚度由着色器按轮廓半径变薄） */
+const SPREAD_R_GROW = 0.3;
+
+function makeBall(x, y, R, w, role, bias = 1) {
+  return { x, y, vx: 0, vy: 0, R, baseR: R, w, role, bias };
 }
 
 /** 稳定的伪随机（同一 seed 每次结果一致，保证自动化测试可复现） */
@@ -43,7 +72,16 @@ export function createEggFluid({ seed = 0 } = {}) {
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2 + 0.35 + seed * 0.45 + (rand(seed, i + 30) - 0.5) * 0.55;
     const d = 0.68 + rand(seed, i + 40) * 0.26;
-    balls.push(makeBall(Math.cos(a) * d, Math.sin(a) * d, 0.58 + rand(seed, i + 50) * 0.18, 0.4, 'tongue'));
+    balls.push(
+      makeBall(
+        Math.cos(a) * d,
+        Math.sin(a) * d,
+        0.58 + rand(seed, i + 50) * 0.18,
+        0.4,
+        'tongue',
+        1.15 + rand(seed, i + 60) * 0.55
+      )
+    );
   }
 
   const radii = new Float32Array(EGG_SEGS);
@@ -51,6 +89,13 @@ export function createEggFluid({ seed = 0 } = {}) {
   let settled = false;
   let meanRadius = 1.0;
   let targetMean = 1.0;
+  /** 初始平均半径（对外汇报摊开进度用） */
+  let baseMean = 1.0;
+  /** 初始「球群平均离质心距离」（摊开曲线的基准；用它驱动摊开是因为它对球位单调，
+   *  不像轮廓平均半径那样会在球散开、轮廓断裂时突然变小 → 引发塌缩） */
+  let baseSpread = 0;
+  /** 下锅后经过的时间（秒），只在还能流动时累加 */
+  let flowTime = 0;
   let centroidX = 0;
   let centroidY = 0;
   let lastCx = 0;
@@ -153,6 +198,13 @@ export function createEggFluid({ seed = 0 } = {}) {
     }
 
     const h = Math.min(dt, 0.033);
+    flowTime += h;
+    targetMean = spreadTarget(baseMean, flowTime);
+    // 蛋清摊薄：球半径随摊开进度变大
+    const prog = spreadProgress(flowTime);
+    for (let i = 0; i < balls.length; i++) {
+      balls[i].R = balls[i].baseR * (1 + SPREAD_R_GROW * prog);
+    }
     const gx = tiltX;
     const gy = -tiltY;
 
@@ -168,8 +220,15 @@ export function createEggFluid({ seed = 0 } = {}) {
     centroidX = mx;
     centroidY = my;
 
-    // 面积守恒：摊得比初始面积大就向内收，塌得比初始小就向外撑
-    const areaErr = meanRadius - targetMean;
+    // 面积守恒：球群摊得比目标大就向内收，比目标小就向外撑。
+    // 目标随时间增长（蛋清自发外流），越稀流得越快，快凝固时基本不再外流。
+    let spread = 0;
+    for (let i = 0; i < balls.length; i++) {
+      spread += Math.hypot(balls[i].x - mx, balls[i].y - my);
+    }
+    spread /= balls.length;
+    const areaErr = spread - spreadTarget(baseSpread, flowTime);
+    const spreadGain = Math.min(1, 0.3 + fluidity * 1.2);
 
     for (let i = 0; i < balls.length; i++) {
       const b = balls[i];
@@ -181,13 +240,14 @@ export function createEggFluid({ seed = 0 } = {}) {
       ax += gx * gravityGain * fluidity;
       ay += gy * gravityGain * fluidity;
 
-      // 2. 面积守恒（表面张力）：以质心为基准整体收放
-      const areaGain = b.role === 'core' ? 0.4 : 2.6;
+      // 2. 面积守恒（表面张力 + 自发外流）：以质心为基准整体收放；液舌球带随机偏置摊得更远。
+      //    增益要比向心力大得多，否则平衡点会停在「目标半径 - 向心/面积增益」，摊不开。
+      const areaGain = (b.role === 'core' ? 0.4 : 9.0) * spreadGain * (b.role === 'tongue' ? b.bias : 1);
       ax += (mx - b.x) * areaErr * areaGain;
       ay += (my - b.y) * areaErr * areaGain;
 
-      // 3. 弱向心：蛋清始终裹住蛋黄
-      const centering = b.role === 'tongue' ? 0.5 : 0.9;
+      // 3. 弱向心：蛋清始终裹住蛋黄（与面积力同乘 spreadGain，凝固过程中平衡点不变，不会回缩）
+      const centering = (b.role === 'tongue' ? 0.3 : 0.55) * spreadGain;
       ax += (cx - b.x) * centering;
       ay += (cy - b.y) * centering;
 
@@ -244,6 +304,8 @@ export function createEggFluid({ seed = 0 } = {}) {
   /** 凝固：锁住当前球位，形状永久定型 */
   function settle() {
     settled = true;
+    targetMean = meanRadius;
+    baseSpread = 0; // 冻结后不再驱动摊开
     for (let i = 0; i < balls.length; i++) {
       balls[i].vx = 0;
       balls[i].vy = 0;
@@ -254,7 +316,21 @@ export function createEggFluid({ seed = 0 } = {}) {
   // 初始轮廓，并把它记为面积守恒的目标值
   lastWall = { cx: 0, cy: 0, r: 99 };
   solveOutline(0, 0, 2.6);
-  targetMean = meanRadius;
+  baseMean = meanRadius;
+  targetMean = baseMean;
+  {
+    let mx0 = 0;
+    let my0 = 0;
+    for (const b of balls) {
+      mx0 += b.x;
+      my0 += b.y;
+    }
+    mx0 /= balls.length;
+    my0 /= balls.length;
+    let sp = 0;
+    for (const b of balls) sp += Math.hypot(b.x - mx0, b.y - my0);
+    baseSpread = sp / balls.length;
+  }
 
   return {
     balls,
@@ -272,6 +348,10 @@ export function createEggFluid({ seed = 0 } = {}) {
     },
     get centroidY() {
       return centroidY;
+    },
+    /** 摊开进度：当前平均半径 / 初始平均半径（1 = 还没摊开） */
+    get spreadRatio() {
+      return baseMean > 0 ? meanRadius / baseMean : 1;
     },
     /** 轮廓最远伸展（用于调试与测试） */
     get reach() {

@@ -178,9 +178,9 @@ const l2f = await st();
 console.log('L2 char state:', l2f.state, l2f.hud.subStatus, 'toast:', await toast(), 'danger', l2f.dangerBgOpacity);
 await shot('l2-4-char-fail');
 
-// ---------- Level 3 ----------
-console.log('=== L3 clumps ===');
-await page.evaluate(() => window.__WOK_APP__.loadLevel(2));
+// ---------- Level 6（黄金蛋炒饭，2026-12-06 起排在最后一关） ----------
+console.log('=== L6 rice clumps ===');
+await page.evaluate(() => window.__WOK_APP__.loadLevel(5));
 await wait(1200);
 console.log('L3 start hud:', await hud());
 await shot('l3-1-clumps');
@@ -208,7 +208,7 @@ console.log('L3 clear attempt:', l3.state, l3.hud.subStatus, 'score', l3.score, 
 await shot('l3-3-result');
 
 console.log('=== L3 burn (stop tossing) ===');
-await page.evaluate(() => window.__WOK_APP__.loadLevel(2));
+await page.evaluate(() => window.__WOK_APP__.loadLevel(5));
 await wait(1200);
 let l3b = null;
 for (let i = 0; i < 16; i++) {
@@ -220,12 +220,12 @@ for (let i = 0; i < 16; i++) {
 console.log('L3 burn result:', l3b.state, l3b.hud.subStatus, 'toast:', await toast(), 'danger', l3b.dangerBgOpacity);
 await shot('l3-5-burn-fail');
 
-// ---------- Level 4/5/6（块状食材新关卡：小黄鱼 / 蛋饼 / 豆腐） ----------
+// ---------- Level 3/4/5（块状食材：小黄鱼 / 蛋饼 / 豆腐；2026-12-06 起炒饭挪到第六关） ----------
 // 策略：等到底面煎定型后轻颠（power 0.6 走 light 档），落稳后再等下一轮
 const chunkPlans = [
-  { idx: 3, name: 'croaker', rest: 3700 },
-  { idx: 4, name: 'pancake', rest: 4200 },
-  { idx: 5, name: 'tofu', rest: 3700 },
+  { idx: 2, name: 'croaker', rest: 3700 },
+  { idx: 3, name: 'pancake', rest: 4200 },
+  { idx: 4, name: 'tofu', rest: 3700 },
 ];
 for (const plan of chunkPlans) {
   console.log(`=== L${plan.idx + 1} ${plan.name} ===`);
