@@ -6,12 +6,16 @@ import { PAN_INNER_R } from './wokBuilder.js';
  * - 油膜贴着铁锅内壁剖面（与 wokBuilder 的 LatheGeometry 内壁一致），比锅壁高一点避免穿模
  * - 油泡完全程序化，但**只在贴着食材边缘的一圈**炸开（uFoodA/uFoodB 传入每块食材的胶囊体轮廓），
  *   离食材远的锅底几乎没有油泡、也几乎看不出油
- * - 食材在空中时不参与（uCount 减少），落回锅里才重新滋滋
+ * - 食材在空中时也不消失：按「影子」在原地留一部分油泡（uFoodW 权重），落回锅里再恢复满强度
+ * - 荷包蛋的油跟着蛋清真实的不规则轮廓走（uEggR[52] 极坐标边缘半径），不是一个圆
  * - 倾斜时油会往低的一侧流（uTilt）
  */
 const OIL_R = PAN_INNER_R - 0.07;
 const LIFT = 0.014;
 const MAX_FOOD = 26;
+const EGG_SEGS = 52;
+/** 食材在空中时，原地留下的油泡强度（0 = 完全消失，1 = 跟贴着锅一样） */
+const GHOST_W = 0.62;
 
 // 铁锅内壁剖面（半径, 高度），与 wokBuilder 保持一致
 const PROFILE = [
@@ -77,12 +81,35 @@ const FRAG = /* glsl */ `
   uniform int uCount;
   uniform vec4 uFoodA[MAX_FOOD]; // xy = 中心，zw = 长轴方向
   uniform vec2 uFoodB[MAX_FOOD]; // x = 半宽，y = 线段半长
+  uniform float uFoodW[MAX_FOOD]; // 该食材的油泡权重：贴着锅 = 1，在空中 = GHOST_W
+  uniform float uEggOn;
+  uniform float uEggW;
+  uniform vec2 uEggC;      // 蛋心（锅面坐标）
+  uniform vec4 uEggInv;    // 锅面 -> 蛋局部（已除以 scale）
+  uniform float uEggSpread;
+  uniform float uEggR[${EGG_SEGS}]; // 蛋清每个角度的真实边缘半径
   varying vec2 vP;
 
   float hash21(vec2 p) {
     p = fract(p * vec2(123.34, 456.21));
     p += dot(p, p + 45.32);
     return fract(p.x * p.y);
+  }
+
+  // 荷包蛋轮廓：把锅面坐标换回蛋的局部坐标，按角度在 uEggR[52] 里线性插值出蛋清边缘半径，
+  // 返回「到蛋清边缘的距离」（负数 = 在蛋清里面）。油泡就贴着这条真实轮廓滋啦
+  float eggDist(vec2 p) {
+    vec2 d = p - uEggC;
+    vec2 lp = vec2(uEggInv.x * d.x + uEggInv.y * d.y, uEggInv.z * d.x + uEggInv.w * d.y);
+    float th = atan(lp.y, lp.x);
+    if (th < 0.0) th += 6.28318530718;
+    float f = th / 6.28318530718 * ${EGG_SEGS}.0;
+    int i0 = int(floor(f));
+    float fr = f - float(i0);
+    int i1 = i0 + 1;
+    if (i1 >= ${EGG_SEGS}) i1 = 0;
+    float r = mix(uEggR[i0], uEggR[i1], fr) * uEggSpread;
+    return length(lp) - r;
   }
 
   // 食材场：x = 贴着食材边缘的滋滋带，y = 周围一圈亮油，z = 紧贴边缘的细密泡沫，w = 在食材正下方
@@ -96,10 +123,20 @@ const FRAG = /* glsl */ `
       vec2 d = p - uFoodA[i].xy;
       float t = clamp(dot(d, uFoodA[i].zw), -uFoodB[i].y, uFoodB[i].y);
       float dist = length(d - uFoodA[i].zw * t) - uFoodB[i].x;
-      edge = max(edge, 1.0 - smoothstep(0.0, 0.36, dist));
-      halo = max(halo, 1.0 - smoothstep(0.0, 0.72, dist));
-      foam = max(foam, 1.0 - smoothstep(0.0, 0.13, dist));
-      under = max(under, 1.0 - smoothstep(-0.04, 0.02, dist));
+      float w = uFoodW[i];
+      edge = max(edge, w * (1.0 - smoothstep(0.0, 0.36, dist)));
+      halo = max(halo, w * (1.0 - smoothstep(0.0, 0.72, dist)));
+      foam = max(foam, w * (1.0 - smoothstep(0.0, 0.13, dist)));
+      // 只有贴着锅的食材才盖住油；空中的食材不该让锅底那圈油消失
+      under = max(under, step(0.99, w) * (1.0 - smoothstep(-0.04, 0.02, dist)));
+    }
+    if (uEggOn > 0.5) {
+      float dist = eggDist(p);
+      float w = uEggW;
+      edge = max(edge, w * (1.0 - smoothstep(0.0, 0.36, dist)));
+      halo = max(halo, w * (1.0 - smoothstep(0.0, 0.72, dist)));
+      foam = max(foam, w * (1.0 - smoothstep(0.0, 0.13, dist)));
+      under = max(under, step(0.99, w) * (1.0 - smoothstep(-0.04, 0.02, dist)));
     }
     return vec4(edge, halo, foam, under);
   }
@@ -189,6 +226,7 @@ export class PanOil {
   constructor() {
     this.foodA = [];
     this.foodB = [];
+    this.foodW = new Float32Array(MAX_FOOD).fill(1);
     for (let i = 0; i < MAX_FOOD; i++) {
       this.foodA.push(new THREE.Vector4());
       this.foodB.push(new THREE.Vector2());
@@ -201,6 +239,13 @@ export class PanOil {
       uCount: { value: 0 },
       uFoodA: { value: this.foodA },
       uFoodB: { value: this.foodB },
+      uFoodW: { value: this.foodW },
+      uEggOn: { value: 0 },
+      uEggW: { value: 1 },
+      uEggC: { value: new THREE.Vector2() },
+      uEggInv: { value: new THREE.Vector4(1, 0, 0, 1) },
+      uEggSpread: { value: 1 },
+      uEggR: { value: new Float32Array(EGG_SEGS).fill(1) },
     };
     const mat = new THREE.ShaderMaterial({
       uniforms: this.uniforms,
@@ -216,6 +261,7 @@ export class PanOil {
     this.boost = 0;
     this._q = new THREE.Quaternion();
     this._v = new THREE.Vector3();
+    this._m = new THREE.Matrix4();
   }
 
   /** 食材下锅 / 落回锅里时油会猛地滋啦一下 */
@@ -230,30 +276,51 @@ export class PanOil {
     this.uniforms.uSizzle.value = Math.min(1, this.sizzle + this.boost);
     this.uniforms.uTilt.value.set(tiltX, tiltY);
 
-    // 只把「贴着锅」的食材轮廓传给着色器：油泡只在这圈边缘炸开
+    // 把食材轮廓传给着色器：贴着锅的满强度，空中的按「影子」留一部分油泡在原地
     let k = 0;
+    let eggOn = 0;
     if (items) {
-      for (let i = 0; i < items.length && k < MAX_FOOD; i++) {
+      for (let i = 0; i < items.length; i++) {
         const it = items[i];
-        if (it.dropped || it.airborne) continue;
+        if (it.dropped) continue;
+        const w = it.airborne ? GHOST_W : 1;
+        this._q.setFromEuler(it.rot);
+
+        if (it.kind === 'egg') {
+          // 荷包蛋：传真实轮廓（52 个角度的蛋清边缘半径）+ 锅面→蛋局部的逆变换
+          if (!it.fluid || !it.fluid.radii) continue;
+          const e = this._m.makeRotationFromQuaternion(this._q).elements; // 列主序
+          const m00 = e[0];
+          const m01 = e[4];
+          const m10 = e[1];
+          const m11 = e[5];
+          let det = m00 * m11 - m01 * m10;
+          if (Math.abs(det) < 0.3) det = det < 0 ? -0.3 : 0.3; // 蛋侧立时别把轮廓压成一条线
+          const sc = it.scale || 1;
+          this.uniforms.uEggC.value.set(it.pos.x, it.pos.y);
+          this.uniforms.uEggInv.value.set(m11 / det / sc, -m01 / det / sc, -m10 / det / sc, m00 / det / sc);
+          this.uniforms.uEggR.value = it.fluid.radii;
+          this.uniforms.uEggSpread.value = it.uniforms && it.uniforms.uSpread ? it.uniforms.uSpread.value : 1;
+          this.uniforms.uEggW.value = w;
+          eggOn = 1;
+          continue;
+        }
+
+        if (k >= MAX_FOOD) continue;
         let hw;
         let hl;
-        if (it.kind === 'egg') {
-          // 蛋清形状不规则，比平均半径略放大一点，避免油从半透明蛋清里透出来
-          hw = hl = (it.fluid && it.fluid.meanRadius ? it.fluid.meanRadius : 0.85) * 1.12;
-        } else {
-          hw = it.halfW ?? it.radius ?? 0.3;
-          hl = it.halfL ?? it.radius ?? 0.3;
-        }
+        hw = it.halfW ?? it.radius ?? 0.3;
+        hl = it.halfL ?? it.radius ?? 0.3;
         // 长轴方向 = 局部 X 轴（鱼身沿 X 建模；翻面后自动镜像）
-        this._q.setFromEuler(it.rot);
         this._v.set(1, 0, 0).applyQuaternion(this._q);
         const len = Math.hypot(this._v.x, this._v.y) || 1;
         this.foodA[k].set(it.pos.x, it.pos.y, this._v.x / len, this._v.y / len);
         this.foodB[k].set(hw, Math.max(0, hl - hw));
+        this.foodW[k] = w;
         k += 1;
       }
     }
+    this.uniforms.uEggOn.value = eggOn;
     this.uniforms.uCount.value = k;
   }
 }

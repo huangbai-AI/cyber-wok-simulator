@@ -295,3 +295,27 @@ git push origin main
 - **`this.mesh.renderOrder` 从 `1` 改成 `-1`**：油层先于其它半透明物体（蛋清）绘制，避免油盖在半透明食材上。坑：蛋清是 transparent 且不写深度，油层 renderOrder 更大时会直接画在蛋清上面染色。
 - **蛋的 footprint 放大 1.12 倍**（`meanRadius * 1.12`）：蛋清形状不规则，用平均半径会漏出一圈油从半透明蛋清里透出来。
 - 验证：`wok-test/oil5.mjs`（豆腐/蛋抓空中帧，uCount=0 时油仍在）、`oil6.mjs`（生蛋半透明色泽）。
+
+---
+
+## 3.3 第十二轮：音效听不见 / 蛋的油是圆的 / 锅巴空中没油
+
+用户反馈三点：①完全听不到音效；②荷包蛋周围的油是一个圆，而蛋本身不规则，显得很假；③锅巴颠到空中时油看不到。
+
+**① 音效（src/audio.js + src/main.js）**
+- 根因：各个音效的增益都写得很轻（0.05~0.2），噪声缓冲还被粉红滤波压过一遍（`×0.55`），叠起来实际输出只有 -35dB 左右，笔记本扬声器基本听不见。
+- 新增**主音量 + 限幅**：`unlock()` 里建 `this.master = ctx.createGain()`（`MASTER_GAIN = 3.4`）→ `DynamicsCompressor`（threshold -10 / ratio 12）→ `destination`；**所有**音源 `connect(this.ctx.destination)` 改成 `connect(this.master)`（共 17 处）。
+  ⚠️ 坑：批量替换时把 `limiter.connect(this.ctx.destination)` 也替换成了 `limiter.connect(this.master)`，形成 master→limiter→master 环路，必须单独改回 `destination`。
+- 滋啦底噪 `0.018 + level*0.075` → `0.16 + level*0.42`；油泡爆点 vol `(0.035+rand*0.075)*(0.4+power*0.8)` → `(0.11+rand*0.17)*(0.55+power*0.9)`；焦烟嘶声 `×0.07` → `×0.3`。
+- 解锁更稳：`click/touchend` 的 `once: true` 改成 `pointerdown/pointerup/touchend/click/keydown` 每次都尝试（iOS 切后台回来会再次 suspended），并加 `visibilitychange` 补一次；`unlock()` 里 `state !== 'running'` 就 resume（原来只判断 suspended）。
+- 实测（无头 Chromium，`sound.master` 接 AnalyserNode 读时域峰值）：生蛋下锅 peak 0.61 / rms 0.056；猛火 peak 0.85 / rms 0.21；豆腐下锅 peak 0.27 / rms 0.074；颠锅瞬间 peak 0.48。`window.__WOK_APP__.sound` 已暴露，便于后续量音量。
+
+**② 荷包蛋的油跟着真实轮廓（src/oil.js）**
+- 之前用 `meanRadius * 1.12` 的圆当蛋的 footprint，所以油泡排成一个圆。
+- 现在着色器新增 `eggDist(p)`：把锅面坐标用 `uEggInv`（锅面→蛋局部的逆 2×2，已除以 scale）换回蛋局部坐标，按角度在 `uEggR[52]`（`fluid.radii`，蛋清每个角度的真实边缘半径）里线性插值，再乘 `uEggSpread`，`length(lp) - r` 即到蛋清边缘的距离。`foodField()` 里蛋单独走这条分支，**不再进 uFoodA/uFoodB 胶囊体数组**。
+- `update()` 里对蛋：`uEggC = it.pos.xy`；逆矩阵取 `makeRotationFromQuaternion(rot).elements` 的 `m00=e[0], m01=e[4], m10=e[1], m11=e[5]`（列主序），`det = m00*m11 - m01*m10`，`uEggInv = (m11/det, -m01/det, -m10/det, m00/det)/scale`；`det` 绝对值 < 0.3 时钳到 ±0.3（蛋侧立时别把轮廓压成一条线）。翻面（绕 X 转 π）时 M = diag(1,-1)，轮廓自动镜像。
+
+**③ 锅巴在空中时油也在（src/oil.js）**
+- 新增 `uniform float uFoodW[MAX_FOOD]` 权重：贴着锅 = 1，**在空中 = `GHOST_W = 0.62`**；`foodField()` 里 edge/halo/foam 都乘 `w`，`under`（食材正下方不画油）改成 `step(0.99, w) * …` —— 空中的食材不该让锅底那圈油消失。
+- 蛋同理走 `uEggW`。所以整片锅巴颠起来时，锅底原地还留着一圈油泡 + 锅心那层常驻油（第十一轮的 `pool`）。
+- 验证：`wok-test/verify12.mjs`（音效音量 + 蛋轮廓 + 空中油）、`audio12.mjs`（三档音量）、`smoke12.mjs`（六关冒烟，0 error）。

@@ -483,9 +483,14 @@ window.addEventListener('resize', resize);
 resize();
 levels.loadLevel(0);
 
-// 首次点击即解锁音频，避免首次颠锅卡顿
-window.addEventListener('click', () => sound.unlock(), { passive: true, once: true });
-window.addEventListener('touchend', () => sound.unlock(), { passive: true, once: true });
+// 任何一次交互都尝试解锁音频（浏览器要求在用户手势里 resume；iOS 切后台回来会再次 suspended）
+['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'].forEach((evt) => {
+  window.addEventListener(evt, () => sound.unlock(), { passive: true });
+});
+// 页面重新可见时也补一次
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') sound.unlock();
+});
 
 // 6. 零滞后主循环
 let prevTime = performance.now();
@@ -572,6 +577,7 @@ requestAnimationFrame(animate);
 
 // 自动化验收钩子
 window.__WOK_APP__ = {
+  sound,
   oil,
   loadLevel: (i) => levels.loadLevel(i),
   calibrate: () => input.calibrate(),

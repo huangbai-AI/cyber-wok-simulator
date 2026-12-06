@@ -1,9 +1,12 @@
 /**
  * 轻量内置拟真音效 + 震动反馈（无需外部音频文件，首次交互自动解锁）
  */
+const MASTER_GAIN = 3.4;
+
 class SoundEngine {
   constructor() {
     this.ctx = null;
+    this.master = null;
     this.noiseBuffer = null;
     this.sizzleGain = null;
     this.hissGain = null;
@@ -21,10 +24,21 @@ class SoundEngine {
 
     if (!this.ctx) {
       this.ctx = new AudioCtx();
+      // 主音量 + 限幅：各个音效单独写得很轻（0.05~0.2），统一在这里放大才不会听不见
+      this.master = this.ctx.createGain();
+      this.master.gain.value = MASTER_GAIN;
+      const limiter = this.ctx.createDynamicsCompressor();
+      limiter.threshold.value = -10;
+      limiter.knee.value = 8;
+      limiter.ratio.value = 12;
+      limiter.attack.value = 0.003;
+      limiter.release.value = 0.12;
+      this.master.connect(limiter);
+      limiter.connect(this.ctx.destination);
       this._createNoiseBuffer();
       this._startAmbientSizzle();
     }
-    if (this.ctx.state === 'suspended') {
+    if (this.ctx.state !== 'running') {
       this.ctx.resume().catch(() => {});
     }
     this.unlocked = true;
@@ -63,7 +77,7 @@ class SoundEngine {
 
     src.connect(filter);
     filter.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.master);
     src.start();
     this.sizzleGain = gain;
 
@@ -78,7 +92,7 @@ class SoundEngine {
     hissGain.gain.value = 0;
     hissSrc.connect(hissFilter);
     hissFilter.connect(hissGain);
-    hissGain.connect(this.ctx.destination);
+    hissGain.connect(this.master);
     hissSrc.start();
     this.hissGain = hissGain;
   }
@@ -94,7 +108,7 @@ class SoundEngine {
     this.sizzleBoost *= Math.exp(-3.2 * dt);
     const level = Math.min(1, this.sizzleLevel + this.sizzleBoost);
     const now = this.ctx.currentTime;
-    this.sizzleGain.gain.setTargetAtTime(0.018 + level * 0.075, now, 0.08);
+    this.sizzleGain.gain.setTargetAtTime(0.16 + level * 0.42, now, 0.08);
 
     this.crackleCarry += dt * (2 + 26 * level);
     let guard = 0;
@@ -115,12 +129,12 @@ class SoundEngine {
     filter.frequency.value = 2400 + Math.random() * 4200;
     filter.Q.value = 1.4 + Math.random() * 2.2;
     const g = this.ctx.createGain();
-    const vol = (0.035 + Math.random() * 0.075) * (0.4 + power * 0.8);
+    const vol = (0.11 + Math.random() * 0.17) * (0.55 + power * 0.9);
     g.gain.setValueAtTime(vol, now);
     g.gain.exponentialRampToValueAtTime(0.0008, now + 0.02 + Math.random() * 0.05);
     src.connect(filter);
     filter.connect(g);
-    g.connect(this.ctx.destination);
+    g.connect(this.master);
     src.start(now, Math.random() * 1.5);
     src.stop(now + 0.09);
   }
@@ -143,7 +157,7 @@ class SoundEngine {
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.12 + intensity * 0.1);
     src.connect(filter);
     filter.connect(g);
-    g.connect(this.ctx.destination);
+    g.connect(this.master);
     src.start(now, Math.random() * 1.2);
     src.stop(now + 0.28);
   }
@@ -151,7 +165,7 @@ class SoundEngine {
   /** 焦烟低频嘶声强度（0 = 无声，1 = 最浓） */
   setSmokeHiss(level) {
     if (!this.ctx || !this.hissGain) return;
-    const v = Math.max(0, Math.min(1, level)) * 0.07;
+    const v = Math.max(0, Math.min(1, level)) * 0.3;
     this.hissGain.gain.setTargetAtTime(v, this.ctx.currentTime, 0.12);
   }
 
@@ -168,7 +182,7 @@ class SoundEngine {
     g.gain.setValueAtTime(voice.vol, now);
     g.gain.exponentialRampToValueAtTime(0.001, now + voice.dur + 0.02);
     osc.connect(g);
-    g.connect(this.ctx.destination);
+    g.connect(this.master);
     osc.start(now);
     osc.stop(now + voice.dur + 0.03);
 
@@ -184,7 +198,7 @@ class SoundEngine {
     ng.gain.exponentialRampToValueAtTime(0.001, now + 0.28 + voice.sizzle * 0.3);
     src.connect(filter);
     filter.connect(ng);
-    ng.connect(this.ctx.destination);
+    ng.connect(this.master);
     src.start(now, Math.random() * 1.2);
     src.stop(now + 0.7);
 
@@ -204,7 +218,7 @@ class SoundEngine {
     g.gain.setValueAtTime(0.08, now);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
     osc.connect(g);
-    g.connect(this.ctx.destination);
+    g.connect(this.master);
     osc.start(now);
     osc.stop(now + 0.13);
     this.vibrate(10);
@@ -225,7 +239,7 @@ class SoundEngine {
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
     src.connect(filter);
     filter.connect(g);
-    g.connect(this.ctx.destination);
+    g.connect(this.master);
     src.start(now);
     src.stop(now + 0.3);
     this.playFail();
@@ -243,7 +257,7 @@ class SoundEngine {
     gain.gain.setValueAtTime(0.08, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
     osc.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.master);
     osc.start(now);
     osc.stop(now + 0.065);
     this.vibrate(10);
@@ -270,7 +284,7 @@ class SoundEngine {
 
     src.connect(filter);
     filter.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.master);
     src.start(now);
     src.stop(now + 0.22);
     this.vibrate(18);
@@ -295,7 +309,7 @@ class SoundEngine {
     gain.gain.setValueAtTime(voice.vol * intensity, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + voice.dur + 0.01);
     osc.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.master);
     osc.start(now);
     osc.stop(now + voice.dur + 0.03);
 
@@ -310,7 +324,7 @@ class SoundEngine {
     ng.gain.exponentialRampToValueAtTime(0.001, now + voice.nDur);
     src.connect(filter);
     filter.connect(ng);
-    ng.connect(this.ctx.destination);
+    ng.connect(this.master);
     src.start(now, Math.random() * 1.2);
     src.stop(now + voice.nDur + 0.03);
 
@@ -334,7 +348,7 @@ class SoundEngine {
       gain.gain.linearRampToValueAtTime(0.14, t + 0.015);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
       osc.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.master);
       osc.start(t);
       osc.stop(t + 0.45);
     });
@@ -359,7 +373,7 @@ class SoundEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
     osc.connect(filter);
     filter.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.master);
     osc.start(now);
     osc.stop(now + 0.28);
     this.vibrate([35, 25, 45]);
@@ -377,7 +391,7 @@ class SoundEngine {
     gain.gain.setValueAtTime(0.14, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
     osc.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.master);
     osc.start(now);
     osc.stop(now + 0.13);
     this.vibrate(24);
@@ -395,7 +409,7 @@ class SoundEngine {
     gain.gain.setValueAtTime(0.08, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
     osc.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.master);
     osc.start(now);
     osc.stop(now + 0.15);
     this.vibrate(14);
