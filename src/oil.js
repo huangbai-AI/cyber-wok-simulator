@@ -2,13 +2,16 @@ import * as THREE from 'three';
 import { PAN_INNER_R } from './wokBuilder.js';
 
 /**
- * 锅里的油：贴锅底的一层金黄油膜 + 会“滋啦滋啦”冒泡的油花
+ * 锅里的油：贴锅底的一层薄油膜 + 只在食材边缘“滋啦滋啦”冒的油泡
  * - 油膜贴着铁锅内壁剖面（与 wokBuilder 的 LatheGeometry 内壁一致），比锅壁高一点避免穿模
- * - 油泡完全程序化：每个格子里一个随机位置/大小/相位的泡，越吵（uSizzle）泡越多
- * - 倾斜时油会往低的一侧流（uTilt），锅心油更厚
+ * - 油泡完全程序化，但**只在贴着食材边缘的一圈**炸开（uFoodA/uFoodB 传入每块食材的胶囊体轮廓），
+ *   离食材远的锅底几乎没有油泡、也几乎看不出油
+ * - 食材在空中时不参与（uCount 减少），落回锅里才重新滋滋
+ * - 倾斜时油会往低的一侧流（uTilt）
  */
 const OIL_R = PAN_INNER_R - 0.07;
 const LIFT = 0.014;
+const MAX_FOOD = 26;
 
 // 铁锅内壁剖面（半径, 高度），与 wokBuilder 保持一致
 const PROFILE = [
@@ -66,17 +69,37 @@ const VERT = /* glsl */ `
 
 const FRAG = /* glsl */ `
   precision highp float;
+  #define MAX_FOOD ${MAX_FOOD}
   uniform float uTime;
   uniform float uSizzle;
-  uniform float uHeat;
   uniform vec2 uTilt;
   uniform float uRadius;
+  uniform int uCount;
+  uniform vec4 uFoodA[MAX_FOOD]; // xy = 中心，zw = 长轴方向
+  uniform vec2 uFoodB[MAX_FOOD]; // x = 半宽，y = 线段半长
   varying vec2 vP;
 
   float hash21(vec2 p) {
     p = fract(p * vec2(123.34, 456.21));
     p += dot(p, p + 45.32);
     return fract(p.x * p.y);
+  }
+
+  // 食材场：x = 贴着食材边缘的滋滋带，y = 周围一圈亮油，z = 紧贴边缘的细密泡沫
+  vec3 foodField(vec2 p) {
+    float edge = 0.0;
+    float halo = 0.0;
+    float foam = 0.0;
+    for (int i = 0; i < MAX_FOOD; i++) {
+      if (i >= uCount) break;
+      vec2 d = p - uFoodA[i].xy;
+      float t = clamp(dot(d, uFoodA[i].zw), -uFoodB[i].y, uFoodB[i].y);
+      float dist = length(d - uFoodA[i].zw * t) - uFoodB[i].x;
+      edge = max(edge, 1.0 - smoothstep(0.0, 0.36, dist));
+      halo = max(halo, 1.0 - smoothstep(0.0, 0.72, dist));
+      foam = max(foam, 1.0 - smoothstep(0.0, 0.13, dist));
+    }
+    return vec3(edge, halo, foam);
   }
 
   // 一层油泡：每个格子一个泡，位置/大小/相位都随机；density 越高亮起的格子越多
@@ -92,15 +115,20 @@ const FRAG = /* glsl */ `
         float r1 = hash21(cid + seed);
         float r2 = hash21(cid * 1.7 + seed + 3.1);
         float r3 = hash21(cid * 2.3 + seed + 7.7);
-        vec2 c = o + (vec2(r1, r2) - 0.5) * 0.72 - f;
-        float life = fract(t * (0.5 + r3 * 0.8) + r1 * 9.0);
-        float rad = (0.2 + r3 * 0.22) * cell * (0.35 + life * 0.85);
+        vec2 c = (o + (vec2(r1, r2) - 0.5) * 0.72 - f) * cell; // 换算成世界单位再比半径
+        float life = fract(t * (0.6 + r3 * 0.9) + r1 * 9.0);
+        float rad = (0.2 + r3 * 0.2) * cell * (0.35 + life * 0.85);
         float d = length(c);
-        float ring = smoothstep(rad, rad * 0.84, d) * smoothstep(rad * 0.5, rad * 0.8, d);
-        float glint = smoothstep(rad * 0.3, 0.0, length(c + vec2(0.32, -0.38) * rad));
-        float fade = smoothstep(0.0, 0.12, life) * (1.0 - smoothstep(0.72, 1.0, life));
+        // 亮环：外沿 0.88~1.0、内沿 0.6~0.8，中间留出透油的泡心；左上亮、右下暗，像个立体的泡
+        float outer = 1.0 - smoothstep(rad * 0.88, rad, d);
+        float inner = smoothstep(rad * 0.6, rad * 0.8, d);
+        float side = 0.5 + 0.5 * clamp(dot(c / max(d, 1e-4), vec2(-0.6, 0.8)), -1.0, 1.0);
+        float ring = outer * inner * (0.45 + 0.55 * side);
+        // 左上角的高光点
+        float glint = 1.0 - smoothstep(0.0, rad * 0.3, length(c + vec2(0.34, -0.4) * rad));
+        float fade = smoothstep(0.0, 0.1, life) * (1.0 - smoothstep(0.72, 1.0, life));
         float on = step(1.0 - density, r3);
-        acc += (ring * 0.95 + glint * 0.8) * fade * on;
+        acc += (ring + glint * 0.85) * fade * on;
       }
     }
     return acc;
@@ -109,30 +137,40 @@ const FRAG = /* glsl */ `
   void main() {
     vec2 p = vP - uTilt * 0.42; // 油往低的一侧流
     float r = length(p) / uRadius;
-    float edge = smoothstep(1.0, 0.66, r);
-    float pool = smoothstep(1.0, 0.0, r);
+    float rim = 1.0 - smoothstep(0.66, 1.0, r);
+    vec3 ff = foodField(p);
+    float near = ff.x;
+    float halo = ff.y;
+    float foamBand = ff.z;
 
-    // 油膜底色：锅心油厚更金黄，边缘薄油更透
-    vec3 oil = mix(vec3(1.0, 0.85, 0.4), vec3(0.98, 0.7, 0.16), pool);
-    float alpha = mix(0.14, 0.34, pool) * edge;
+    // 油膜：离食材远的地方几乎看不出油，靠近食材才有一圈亮油
+    vec3 oil = mix(vec3(1.0, 0.9, 0.56), vec3(0.99, 0.76, 0.24), halo);
+    float alpha = (0.035 + 0.19 * halo + 0.13 * near) * rim;
 
-    // 油面反光：一大块柔光 + 几条会晃的亮纹（油亮油亮的关键）
-    vec2 q = p - vec2(-0.55, 0.5) - uTilt * 0.8;
-    float soft = exp(-dot(q, q) * 0.9);
+    // 油面高光（跟着倾斜走）
+    vec2 q = p - vec2(-0.5, 0.45) - uTilt * 0.8;
+    float soft = exp(-dot(q, q) * 1.1);
     float w1 = sin(p.x * 2.6 + p.y * 1.3 + uTime * 1.1);
     float w2 = sin(p.x * -1.9 + p.y * 3.1 - uTime * 0.8);
-    float ripple = smoothstep(0.55, 1.0, w1 * w2 * 0.5 + 0.5);
-    float spec = clamp(soft * 0.55 + ripple * 0.35, 0.0, 1.0);
-    oil = mix(oil, vec3(1.0, 0.96, 0.78), spec);
-    alpha = max(alpha, spec * 0.6 * edge);
+    float ripple = smoothstep(0.6, 1.0, w1 * w2 * 0.5 + 0.5);
+    float spec = clamp(soft * 0.4 + ripple * 0.25, 0.0, 1.0) * (0.2 + 0.8 * halo);
+    oil = mix(oil, vec3(1.0, 0.97, 0.82), spec);
+    alpha = max(alpha, spec * 0.4 * rim);
 
-    // 油泡：滋啦滋啦
-    float density = clamp(0.22 + uSizzle * 0.7, 0.0, 0.95);
-    float b = bubbleLayer(p, 0.5, 1.0, uTime, density)
-            + bubbleLayer(p + 3.7, 0.3, 5.0, uTime * 1.35, density * 0.9);
-    b = clamp(b, 0.0, 1.0) * edge;
-    oil = mix(oil, vec3(1.0, 0.99, 0.92), b * 0.85);
-    alpha = max(alpha, b * 0.85);
+    // 紧贴食材边缘的一圈细泡（滋滋的泡沫边，越吵越亮）
+    float shimmer = 0.5 + 0.5 * sin(p.x * 34.0 + uTime * 9.0) * sin(p.y * 37.0 - uTime * 7.0);
+    float foam = foamBand * (0.3 + 0.7 * shimmer) * (0.45 + 0.55 * uSizzle);
+    oil = mix(oil, vec3(1.0, 0.98, 0.9), foam * 0.7);
+    alpha = max(alpha, foam * 0.75);
+
+    // 油泡：只在食材边缘滋啦（极细的泡沫 + 细泡 + 偶尔一个大泡）
+    float density = clamp(near * 1.15 * (0.5 + 0.42 * uSizzle) + 0.02 * halo, 0.0, 0.9);
+    float b = bubbleLayer(p + 1.9, 0.1, 9.0, uTime * 2.6, density) * 0.85
+            + bubbleLayer(p, 0.2, 1.0, uTime * 1.7, density) * 1.0
+            + bubbleLayer(p + 3.7, 0.34, 5.0, uTime * 1.15, density * 0.6);
+    b = clamp(b, 0.0, 1.0) * rim;
+    oil = mix(oil, vec3(1.0, 0.99, 0.95), clamp(b, 0.0, 1.0) * 0.9);
+    alpha = max(alpha, clamp(b, 0.0, 1.0) * 0.86);
 
     gl_FragColor = vec4(oil, alpha);
   }
@@ -140,12 +178,20 @@ const FRAG = /* glsl */ `
 
 export class PanOil {
   constructor() {
+    this.foodA = [];
+    this.foodB = [];
+    for (let i = 0; i < MAX_FOOD; i++) {
+      this.foodA.push(new THREE.Vector4());
+      this.foodB.push(new THREE.Vector2());
+    }
     this.uniforms = {
       uTime: { value: 0 },
       uSizzle: { value: 0.35 },
-      uHeat: { value: 0 },
       uTilt: { value: new THREE.Vector2(0, 0) },
       uRadius: { value: OIL_R },
+      uCount: { value: 0 },
+      uFoodA: { value: this.foodA },
+      uFoodB: { value: this.foodB },
     };
     const mat = new THREE.ShaderMaterial({
       uniforms: this.uniforms,
@@ -159,6 +205,8 @@ export class PanOil {
     this.mesh.renderOrder = 1;
     this.sizzle = 0.35;
     this.boost = 0;
+    this._q = new THREE.Quaternion();
+    this._v = new THREE.Vector3();
   }
 
   /** 食材下锅 / 落回锅里时油会猛地滋啦一下 */
@@ -166,12 +214,36 @@ export class PanOil {
     this.boost = Math.min(1, Math.max(this.boost, amount));
   }
 
-  update(dt, { sizzle = 0.35, heat = 0, tiltX = 0, tiltY = 0 } = {}) {
+  update(dt, { sizzle = 0.35, tiltX = 0, tiltY = 0, items = null } = {}) {
     this.boost *= Math.exp(-2.4 * dt);
     this.sizzle += (sizzle - this.sizzle) * (1 - Math.exp(-6 * dt));
     this.uniforms.uTime.value += dt;
     this.uniforms.uSizzle.value = Math.min(1, this.sizzle + this.boost);
-    this.uniforms.uHeat.value = heat;
     this.uniforms.uTilt.value.set(tiltX, tiltY);
+
+    // 只把「贴着锅」的食材轮廓传给着色器：油泡只在这圈边缘炸开
+    let k = 0;
+    if (items) {
+      for (let i = 0; i < items.length && k < MAX_FOOD; i++) {
+        const it = items[i];
+        if (it.dropped || it.airborne) continue;
+        let hw;
+        let hl;
+        if (it.kind === 'egg') {
+          hw = hl = it.fluid && it.fluid.meanRadius ? it.fluid.meanRadius : 0.85;
+        } else {
+          hw = it.halfW ?? it.radius ?? 0.3;
+          hl = it.halfL ?? it.radius ?? 0.3;
+        }
+        // 长轴方向 = 局部 X 轴（鱼身沿 X 建模；翻面后自动镜像）
+        this._q.setFromEuler(it.rot);
+        this._v.set(1, 0, 0).applyQuaternion(this._q);
+        const len = Math.hypot(this._v.x, this._v.y) || 1;
+        this.foodA[k].set(it.pos.x, it.pos.y, this._v.x / len, this._v.y / len);
+        this.foodB[k].set(hw, Math.max(0, hl - hw));
+        k += 1;
+      }
+    }
+    this.uniforms.uCount.value = k;
   }
 }

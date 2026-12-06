@@ -490,6 +490,7 @@ window.addEventListener('touchend', () => sound.unlock(), { passive: true, once:
 // 6. 零滞后主循环
 let prevTime = performance.now();
 let smokeSourceCarry = 0;
+let sizzleCarry = 0;
 function animate(now) {
   requestAnimationFrame(animate);
   const dt = Math.min((now - prevTime) / 1000, 0.05);
@@ -545,10 +546,24 @@ function animate(now) {
   sound.tick(dt);
   oil.update(dt, {
     sizzle,
-    heat: heatRatio,
     tiltX: wokAnim.tiltX,
     tiltY: wokAnim.tiltY,
+    items: levels.items,
   });
+
+  // 贴着锅的食材边缘不时溅起一两颗油星
+  sizzleCarry += dt * (1.5 + 9 * sizzle);
+  if (sizzleCarry >= 1) {
+    sizzleCarry = 0;
+    if (levels.state === 'playing' && levels.items.length > 0) {
+      const it = levels.items[Math.floor(Math.random() * levels.items.length)];
+      if (it && !it.dropped && !it.airborne) {
+        const a = Math.random() * Math.PI * 2;
+        const rr = (it.halfW ?? it.radius ?? 0.3) * (0.95 + Math.random() * 0.35);
+        particles.burstSparks(it.pos.x + Math.cos(a) * rr, it.pos.y + Math.sin(a) * rr, it.pos.z, 1, 0.5);
+      }
+    }
+  }
 
   particles.update(dt);
   renderer.render(scene, camera);
@@ -557,6 +572,7 @@ requestAnimationFrame(animate);
 
 // 自动化验收钩子
 window.__WOK_APP__ = {
+  oil,
   loadLevel: (i) => levels.loadLevel(i),
   calibrate: () => input.calibrate(),
   setTilt: (tx, ty) => {

@@ -135,7 +135,10 @@
 1. **锅巴「整片刚体翻面」**：粘成一片的锅巴不再逐块给速度，`triggerToss` 里整片生成一个刚体 `group.rb = { cx, cy, cz, vx, vy, vz, rot, spinX/Y/Z, halfH, airborne }`，成员记录 `m.gOff` / `m.gRot0`；`_updateCrustRigid(step)` 每帧推进质心与旋转，成员位置 = 质心 + R·gOff、朝向 = R·gRot0；粘连桥在空中跟着刚体一起翻（不再隐藏）。整片甩出 `PAN_OUTER_R + 0.12` 全体记掉落；落地后成员 `vel/angVel` 清零、`crustLanded` 转成火花 + 落地声。
    - **落地朝向坑（已修）**：欧拉角分解可能给出 `-π`，落地 settle 逻辑若直接 `lerp(rot.x, +π)` 会绕回 `0` 把食材翻回去。已改成按最短角度差收敛：`d = atan2(sin(target - x), cos(target - x)); x += d * 0.3`。
 2. **胶囊体排挤**：`_separateFishChunks()` 从「圆球」改成「沿长轴的胶囊体」（`halfW` / `halfL`，长轴 = 局部 X 轴；圆块退化成圆）。小黄鱼才能平行紧排成一片而不被挤散；豆腐用 `halfW = halfL = s * 0.5` 才能贴成方阵。块状关卡的碗底拉力 `pullK` 从 1.15 降到 0.42，避免整片摆盘被拽散。
-3. **油层 + 滋啦**（新增 `src/oil.js`）：贴着铁锅内壁剖面的金黄油膜（`PanOil`，挂在 `wokGroup` 上），片元着色器里程序化油泡（每格一个随机位置/大小/相位的泡，越吵越密）+ 油面高光；`uTilt` 让油往低的一侧流；食材下锅/落锅/撞击时 `oil.kick()` 猛地滋啦一下。
+3. **油层 + 滋啦**（新增 `src/oil.js`）：贴着铁锅内壁剖面的油膜（`PanOil`，挂在 `wokGroup` 上）。
+   - **只在食材边缘滋啦**（第十轮按作者反馈重做）：`update()` 把「贴着锅的食材」轮廓（胶囊体：中心 + 长轴方向 + 半宽/线段半长，蛋用 `fluid.meanRadius`）传进着色器 `uFoodA[26]` / `uFoodB[26]` / `uCount`；片元里 `foodField()` 算出「贴边滋滋带 / 周围亮油 / 紧贴边缘的泡沫」三个场，油泡密度 = 贴边带 × 火候，离食材远的锅底几乎没有油泡、也几乎看不出油；食材在空中时不参与（`uCount` 减少）。
+   - 油泡是三层程序化油泡（极细泡沫 / 细泡 / 偶尔大泡），亮环左上亮右下暗、带高光点；`uTilt` 让油往低的一侧流；食材下锅/落锅/撞击时 `oil.kick()` 猛地滋啦一下；`main.js` 里还会按火候在食材边缘随机溅油星。
+   - **坑（已修）**：`bubbleLayer` 里格子坐标是「格单位」、半径是「世界单位」，两者直接比较会让油泡小到看不见，必须先 `c *= cell` 换算；另外所有 `smoothstep(a, b, x)` 都改成正向（`a < b`），反向 edge 在部分 GPU 上是未定义行为。
 4. **音效按食材区分**（`src/audio.js`）：新增 `DROP_VOICES` / `LAND_VOICES` 两张音色表（蛋软糯、鱼块沉、小黄鱼脆、蛋饼闷、豆腐湿、香菇木质、炒饭沙沙），`playCrackDrop(kind)` / `playLand(kind, intensity)` 按 `levels.kind` 取音色；新增 `setSizzle(level)` + 每帧 `tick(dt)`：滋啦底噪随「油温 + 贴着锅的食材比例」变化，并随机炸油泡爆点（`_playCrackle`）。
 5. 其它：`index.html` 第 6 个圆点标题改成「香菇煎苦瓜」；`getState()` 增加 `rotY` / `rotZ` / `pos` 便于回归。
 
