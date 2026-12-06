@@ -300,7 +300,8 @@ export class PanOil {
           this.uniforms.uEggC.value.set(it.pos.x, it.pos.y);
           this.uniforms.uEggInv.value.set(m11 / det / sc, -m01 / det / sc, -m10 / det / sc, m00 / det / sc);
           this.uniforms.uEggR.value = it.fluid.radii;
-          this.uniforms.uEggSpread.value = it.uniforms && it.uniforms.uSpread ? it.uniforms.uSpread.value : 1;
+          const spread = it.uniforms && it.uniforms.uSpread ? it.uniforms.uSpread.value : 1;
+          this.uniforms.uEggSpread.value = Math.min(1.2, Math.max(0.5, Number.isFinite(spread) ? spread : 1));
           this.uniforms.uEggW.value = w;
           eggOn = 1;
           continue;

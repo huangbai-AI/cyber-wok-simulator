@@ -319,3 +319,9 @@ git push origin main
 - 新增 `uniform float uFoodW[MAX_FOOD]` 权重：贴着锅 = 1，**在空中 = `GHOST_W = 0.62`**；`foodField()` 里 edge/halo/foam 都乘 `w`，`under`（食材正下方不画油）改成 `step(0.99, w) * …` —— 空中的食材不该让锅底那圈油消失。
 - 蛋同理走 `uEggW`。所以整片锅巴颠起来时，锅底原地还留着一圈油泡 + 锅心那层常驻油（第十一轮的 `pool`）。
 - 验证：`wok-test/verify12.mjs`（音效音量 + 蛋轮廓 + 空中油）、`audio12.mjs`（三档音量）、`smoke12.mjs`（六关冒烟，0 error）。
+
+**④ 顺手修掉一个「首屏蛋清铺满整口锅」的隐藏 bug（验收时截图才发现）**
+- 现象：直接打开页面（不调 `loadLevel`）的头 2 秒，蛋清会铺满整口锅成一个白圆盘，油泡浮在上面。
+- 根因：`src/main.js` 主循环 `const dt = Math.min((now - prevTime)/1000, 0.05)` **没有下界**。初始化（生成贴图等）阻塞了 2 秒多，首帧 rAF 时间戳早于初始化末尾取的 `prevTime`，于是第一帧 dt ≈ -2.3s；`levels.js` 里 `item.age += step` 被加成一个负数，`uSpread = 0.84 + 0.16 * (1 - exp(-age/0.09))` 直接变成 -9e8，蛋清顶点着色器 `rr = fluidR * uSpread` 炸开。
+- 修法：`dt = Math.max(0, Math.min(..., 0.05))`；`item.age = Math.max(0, item.age + step)`；`oil.js` 里 `uEggSpread` 再钳到 [0.5, 1.2] 兜底。
+- ⚠️ 之前所有截图脚本都是先 `loadLevel(0)` 重建一遍蛋，所以一直没暴露；验收脚本 `accept12.mjs` 直接用首屏才抓到。

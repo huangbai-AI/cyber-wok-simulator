@@ -498,7 +498,9 @@ let smokeSourceCarry = 0;
 let sizzleCarry = 0;
 function animate(now) {
   requestAnimationFrame(animate);
-  const dt = Math.min((now - prevTime) / 1000, 0.05);
+  // 注意：首帧的 rAF 时间戳可能早于初始化结束时取的 prevTime（初始化阻塞了 2 秒多），
+  // 不加下界会得到一个很大的负 dt，把蛋的 age 变成负数 → uSpread 变成天文数字 → 蛋清铺满整口锅
+  const dt = Math.max(0, Math.min((now - prevTime) / 1000, 0.05));
   prevTime = now;
 
   // 极速直连追踪（单帧跟手，消除手腕与画面的视觉滞后）

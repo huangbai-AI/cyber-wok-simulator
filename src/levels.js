@@ -2159,7 +2159,7 @@ export class LevelManager {
 
       // 第一关荷包蛋生液流动 + 凝固状态推进
       if (item.kind === 'egg' && item.uniforms) {
-        item.age += step;
+        item.age = Math.max(0, item.age + step);
         // 下锅瞬间「啪」地溅开（0.09 秒内完成），之后的持续外流交给 eggFluid 的粘性重力流
         item.uniforms.uSpread.value = 0.84 + 0.16 * (1 - Math.exp(-item.age / 0.09));
 
