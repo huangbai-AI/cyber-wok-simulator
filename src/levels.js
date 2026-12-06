@@ -5,6 +5,9 @@ import {
   createFoodBumpTexture,
   createCrustLaceTexture,
   createCroakerSkinTexture,
+  createShiitakeCapTexture,
+  createShiitakeGillTexture,
+  createBitterMelonTexture,
 } from './textures.js';
 import { PAN_CENTER_Y, PAN_INNER_R, PAN_OUTER_R, getPanFloorZ } from './wokBuilder.js';
 import { createCookingEgg } from './eggEntity.js';
@@ -88,12 +91,11 @@ export const LEVEL_META = [
   {
     id: 5,
     code: '06',
-    kind: 'rice',
-    name: '黄金蛋炒饭',
-    hint: '颠锅受热均匀，停太久会糊',
-    burnSeconds: RICE_BURN_SECONDS,
-    riceCookSeconds: RICE_COOK_SECONDS,
-    dropPenalty: 5,
+    kind: 'veggie',
+    name: '香菇煎苦瓜',
+    hint: '香菇苦瓜都要煎定型再翻',
+    burnSeconds: 8.6,
+    dropPenalty: 25,
   },
 ];
 
@@ -147,8 +149,8 @@ export const CHUNK_LEVELS = {
     unstickCook: 0.36,
     charStart: 0.85,
     charCountAt: 0.6,
-    charFail: 4,
-    goldenClear: 13,
+    charFail: 5,
+    goldenClear: 17,
     needBothSides: false,
     goldenAt: 0,
     flipOk: { light: 0.76, mid: 0.6, heavy: 0.4 },
@@ -202,19 +204,19 @@ export const CHUNK_LEVELS = {
     kind: 'tofu',
     preGolden: 0,
     burnSeconds: 8.0,
-    maxDrops: 2,
+    maxDrops: 3,
     unstickCook: 0.4,
     charStart: 0.75,
     charCountAt: 0.6,
-    charFail: 3,
-    goldenClear: 8,
+    charFail: 4,
+    goldenClear: 20,
     needBothSides: true,
     goldenAt: 0.45,
     flipOk: { light: 0.9, mid: 0.76, heavy: 0.6 },
     flipBack: { light: 0.05, mid: 0.14, heavy: 0.3 },
     breakPower: 1.15,
     breakOnEarly: false,
-    breakFail: 3,
+    breakFail: 4,
     bondAt: 0.5,
     bondFlipOk: 0.96,
     perGolden: 20,
@@ -226,6 +228,35 @@ export const CHUNK_LEVELS = {
     failDrop: () => '豆腐掉出锅了 · 颠轻点',
     failChar: () => '豆腐煎糊了 · 两面都要煎',
     failBreak: () => '豆腐颠碎了 · 只能轻颠',
+  },
+  veggie: {
+    kind: 'veggie',
+    preGolden: 0,
+    burnSeconds: 8.6,
+    maxDrops: 2,
+    unstickCook: 0.4,
+    charStart: 0.8,
+    charCountAt: 0.6,
+    charFail: 3,
+    goldenClear: 10,
+    needBothSides: false,
+    goldenAt: 0,
+    flipOk: { light: 0.86, mid: 0.72, heavy: 0.55 },
+    flipBack: { light: 0.06, mid: 0.14, heavy: 0.3 },
+    breakPower: 0,
+    breakOnEarly: false,
+    breakFail: 0,
+    bondAt: 0.5,
+    bondFlipOk: 0.95,
+    perGolden: 20,
+    clearBonus: 100,
+    unit: '块',
+    stickyHint: '还粘锅，先煎定型再翻',
+    detachHint: '定型了！等脆边连成一片',
+    clearText: () => '香菇苦瓜煎好了',
+    failDrop: () => '食材掉出锅了 · 颠轻点',
+    failChar: () => '煎糊了 · 红屏前翻面',
+    failBreak: null,
   },
 };
 
@@ -526,6 +557,8 @@ function buildTofuCubeMesh(textures, seed) {
   return {
     group,
     radius: s * 0.72,
+    halfW: s * 0.5,
+    halfL: s * 0.5,
     halfH: depth * 0.5 + bevel,
     scorchMats: [bodyMat, searMat],
     tornPatch: patch,
@@ -711,6 +744,8 @@ function buildCroakerMesh(textures, seed) {
   return {
     group,
     radius: hl * 0.84,
+    halfW: W * 0.5,
+    halfL: hl,
     halfH: T * 0.5,
     scorchMats: [skinMat, searMat],
     tornPatch: patch,
@@ -785,6 +820,123 @@ function buildPancakeMesh(textures, seed) {
   };
 }
 
+/**
+ * 第六关：香菇（菌盖顶面十字花刀、底面菌褶朝下煎）
+ */
+function buildShiitakeMesh(textures, seed) {
+  const group = new THREE.Group();
+  const R = 0.3 + (seed % 3) * 0.022;
+  const h = 0.17;
+
+  // 菌盖：圆柱（侧面棕、顶面花刀贴图、底面菌褶），轴转到 Z
+  const capGeo = new THREE.CylinderGeometry(R, R * 0.9, h, 32);
+  capGeo.rotateX(Math.PI / 2);
+  const sideMat = new THREE.MeshStandardMaterial({ color: 0x7a4c28, roughness: 0.72, metalness: 0 });
+  const topMat = new THREE.MeshStandardMaterial({ map: textures.shroomCapMap, roughness: 0.62, metalness: 0 });
+  const gillMat = new THREE.MeshStandardMaterial({ map: textures.shroomGillMap, roughness: 0.78, metalness: 0 });
+  const cap = new THREE.Mesh(capGeo, [sideMat, topMat, gillMat]);
+  cap.castShadow = true;
+  cap.receiveShadow = true;
+  group.add(cap);
+
+  // 菌柄：菌盖底下一小截奶白圆柱（翻面/腾空时能看到）
+  const stemGeo = new THREE.CylinderGeometry(0.075, 0.09, 0.07, 14);
+  stemGeo.rotateX(Math.PI / 2);
+  const stemMat = new THREE.MeshStandardMaterial({ color: 0xf5ead6, roughness: 0.8, metalness: 0 });
+  const stem = new THREE.Mesh(stemGeo, stemMat);
+  stem.position.z = -(h * 0.5 + 0.03);
+  group.add(stem);
+
+  const patch = makeTornPatch(textures.tornMap, R * 1.5, h * 0.5 + 0.006, seed);
+  group.add(patch);
+
+  return {
+    group,
+    radius: R * 0.95,
+    halfH: h * 0.5 + 0.07,
+    scorchMats: [topMat, gillMat],
+    tornPatch: patch,
+  };
+}
+
+/**
+ * 第六关：苦瓜圈（带棱的绿环 + 中间金黄蛋液）
+ */
+function buildBitterMelonMesh(textures, seed) {
+  const group = new THREE.Group();
+  const R = 0.36 + (seed % 3) * 0.02;
+  const inner = R * 0.56;
+  const lobes = 11;
+
+  // 外圈：11 道棱的波纹圆
+  const shape = new THREE.Shape();
+  const N = 66;
+  for (let i = 0; i <= N; i++) {
+    const a = (i / N) * Math.PI * 2;
+    const r = R * (1 + 0.055 * Math.cos(lobes * a));
+    if (i === 0) shape.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+    else shape.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+  }
+  const hole = new THREE.Path();
+  hole.absarc(0, 0, inner, 0, Math.PI * 2, true);
+  shape.holes.push(hole);
+
+  const depth = 0.13;
+  const bevel = 0.02;
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth,
+    bevelEnabled: true,
+    bevelThickness: bevel,
+    bevelSize: bevel,
+    bevelSegments: 2,
+    curveSegments: 10,
+  });
+  geo.center();
+  normalizeUv(geo);
+
+  const ringMat = new THREE.MeshStandardMaterial({
+    map: textures.melonMap,
+    roughness: 0.52,
+    metalness: 0.0,
+  });
+  const ring = new THREE.Mesh(geo, ringMat);
+  ring.castShadow = true;
+  ring.receiveShadow = true;
+  group.add(ring);
+
+  // 中间酿的蛋液：金黄圆饼，比瓜圈略低一点
+  const eggGeo = new THREE.CylinderGeometry(inner * 1.04, inner * 1.04, depth * 0.82, 26);
+  eggGeo.rotateX(Math.PI / 2);
+  const eggMat = new THREE.MeshStandardMaterial({ color: 0xf6c445, roughness: 0.42, metalness: 0 });
+  const egg = new THREE.Mesh(eggGeo, eggMat);
+  egg.position.z = -0.006;
+  group.add(egg);
+
+  // 煎面（朝下那面）
+  const searGeo = new THREE.ShapeGeometry(shape, 10);
+  normalizeUv(searGeo);
+  searGeo.rotateY(Math.PI);
+  const searMat = new THREE.MeshStandardMaterial({
+    map: textures.searMap,
+    roughness: 0.5,
+    metalness: 0.0,
+  });
+  const sear = new THREE.Mesh(searGeo, searMat);
+  sear.position.z = -(depth * 0.5 + bevel + 0.004);
+  group.add(sear);
+
+  const patch = makeTornPatch(textures.tornMap, R * 1.3, depth * 0.5 + bevel + 0.004, seed);
+  group.add(patch);
+
+  return {
+    group,
+    radius: R * 0.94,
+    halfH: depth * 0.5 + bevel,
+    scorchMats: [ringMat, searMat],
+    tornPatch: patch,
+  };
+}
+
 const CHUNK_BUILDERS = {
   fish: (textures, seed) => {
     const built = buildFishChunkMesh(textures, seed);
@@ -799,6 +951,8 @@ const CHUNK_BUILDERS = {
   tofu: buildTofuCubeMesh,
   croaker: buildCroakerMesh,
   pancake: buildPancakeMesh,
+  // 香菇苦瓜关：前 4 块是香菇，其余是苦瓜圈（与 CHUNK_LAYOUTS.veggie 的顺序一致）
+  veggie: (textures, seed) => (seed < 4 ? buildShiitakeMesh(textures, seed) : buildBitterMelonMesh(textures, seed)),
 };
 
 /** 各块状食材的开局摆盘：返回 [x, y, rotZ] */
@@ -821,35 +975,58 @@ const CHUNK_LAYOUTS = {
     ]);
   },
   tofu() {
-    const out = [
-      [-0.34, 0.3],
-      [0.36, -0.26],
-      [0.0, -0.02],
-    ];
-    for (let i = 0; i < 7; i++) {
-      const a = (i / 7) * Math.PI * 2 + 0.45;
-      const r = 1.2 + (i % 2) * 0.12;
-      out.push([Math.cos(a) * r, Math.sin(a) * r]);
+    // 参考图：25 块豆腐在锅中央排成 5×5 的紧密方阵（块块相挨）
+    const out = [];
+    const n = 5;
+    const step = 0.45;
+    for (let r = 0; r < n; r++) {
+      for (let c = 0; c < n; c++) {
+        out.push([
+          (c - (n - 1) / 2) * step + (Math.random() - 0.5) * 0.02,
+          (r - (n - 1) / 2) * step + (Math.random() - 0.5) * 0.02,
+        ]);
+      }
     }
-    return out.map(([x, y]) => [x, y, (Math.random() - 0.5) * 0.9]);
+    return out.map(([x, y]) => [x, y, (Math.random() - 0.5) * 0.28]);
   },
   croaker() {
-    // 16 条（2026-12-06 按作者要求加量）：中间 1 条 + 内圈 5 条 + 外圈 10 条，
-    // 首尾相接挨得近，方便煎出锅巴；鱼身也比原来小一号，才塞得下。
-    const out = [[0, 0]];
-    for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * Math.PI * 2 + 0.3;
-      out.push([Math.cos(a) * 0.72, Math.sin(a) * 0.72]);
+    // 参考图：整锅小黄鱼平行紧排成一片（全部朝同一方向），7 列 × 3 行 = 21 条
+    const out = [];
+    const cols = 7;
+    const rows = 3;
+    const dx = 0.315;
+    const dy = 0.84;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        out.push([
+          (c - (cols - 1) / 2) * dx + (Math.random() - 0.5) * 0.02,
+          (r - (rows - 1) / 2) * dy + (Math.random() - 0.5) * 0.05,
+        ]);
+      }
     }
-    for (let i = 0; i < 10; i++) {
-      const a = (i / 10) * Math.PI * 2 + 0.12;
-      out.push([Math.cos(a) * 1.46, Math.sin(a) * 1.46]);
+    // 全部朝 +Y（鱼头朝上），只留一点点自然的角度差
+    return out.map(([x, y]) => [x, y, Math.PI * 0.5 + (Math.random() - 0.5) * 0.1]);
+  },
+  veggie() {
+    // 香菇 4 朵 + 苦瓜圈 8 个：外圈 8 个（苦瓜/香菇交替）+ 内圈 4 个苦瓜
+    // 注意前 4 个必须是香菇（CHUNK_BUILDERS.veggie 按 seed < 4 选模型）
+    const out = [];
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + 0.2;
+      out.push([Math.cos(a) * 1.12, Math.sin(a) * 1.12, i]);
     }
-    return out.map(([x, y], i) => [
-      x,
-      y,
-      i === 0 ? 0.4 : Math.atan2(y, x) + Math.PI * 0.5 + (Math.random() - 0.5) * 0.22,
-    ]);
+    // 把外圈里 4 个位置换成香菇（隔一个放一个）
+    const shroomSlots = [0, 2, 4, 6];
+    const ordered = [];
+    for (const slot of shroomSlots) ordered.push(out[slot]);
+    for (let i = 0; i < 8; i++) {
+      if (!shroomSlots.includes(i)) ordered.push(out[i]);
+    }
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + 0.6;
+      ordered.push([Math.cos(a) * 0.46, Math.sin(a) * 0.46, i]);
+    }
+    return ordered.map(([x, y]) => [x, y, Math.random() * Math.PI * 2]);
   },
   pancake() {
     // 6 张围一圈，饼边几乎相碰
@@ -869,6 +1046,9 @@ export class LevelManager {
     this.fishTextures = createFishTextures();
     this.fishTextures.tornMap = createFishTornSkinTexture();
     this.fishTextures.croakerSkinMap = createCroakerSkinTexture();
+    this.fishTextures.shroomCapMap = createShiitakeCapTexture();
+    this.fishTextures.shroomGillMap = createShiitakeGillTexture();
+    this.fishTextures.melonMap = createBitterMelonTexture();
     // 食材通用凹凸（煎面/鱼皮/豆腐的气孔与起伏）与锅巴蕾丝纹理（灰度 + 透明气孔）
     this.foodBumpMap = createFoodBumpTexture();
     this.crustLaceMap = createCrustLaceTexture();
@@ -917,6 +1097,7 @@ export class LevelManager {
 
     this._tmpUp = new THREE.Vector3();
     this._tmpQuat = new THREE.Quaternion();
+    this._tmpQuat2 = new THREE.Quaternion();
     this._tmpV3 = new THREE.Vector3();
     this._charColor = new THREE.Color(0x3a2012);
     this._goldColor = new THREE.Color(0xf0b445);
@@ -1027,6 +1208,8 @@ export class LevelManager {
         tornPatch: built.tornPatch,
         baseColors: built.scorchMats.map((m) => m.color.clone()),
         radius: built.radius,
+        halfW: built.halfW ?? built.radius,
+        halfL: built.halfL ?? built.radius,
         halfH: built.halfH,
         pos: new THREE.Vector3(x, y, z0),
         vel: new THREE.Vector3(),
@@ -1232,7 +1415,8 @@ export class LevelManager {
       const flipOk = cfg.flipOk[tier];
       const flipBack = cfg.flipBack[tier];
 
-      // 锅巴片：整片共用一次翻面判定、同样的起跳速度与自旋，翻过去片里每块都算做好
+      // 锅巴片：整片共用一次翻面判定，并且**整片当一块刚体起飞**——
+      // 统一质心、统一速度、统一自旋，成员只跟着质心一起翻，空中不会散开
       let crustDud = false;
       for (const group of this.crustGroups) {
         const members = group.members.filter((m) => !m.dropped);
@@ -1244,22 +1428,37 @@ export class LevelManager {
         if (anyRawDown && !willFlip) crustDud = true;
         let cx = 0;
         let cy = 0;
+        let cz = 0;
         for (const m of members) {
           cx += m.pos.x;
           cy += m.pos.y;
+          cz += m.pos.z;
         }
         cx /= members.length;
         cy /= members.length;
-        const vz = (5.0 + p * 3.6 + (Math.random() - 0.5) * 0.5) * TOSS_VZ_SCALE;
+        cz /= members.length;
+        const vz = (5.0 + p * 3.6) * TOSS_VZ_SCALE;
         const pullIn = p > 1.24 ? -0.45 : 0.36;
         const airTime = (2 * vz) / Math.abs(GRAVITY);
         const baseSpin = Math.PI / Math.max(0.42, airTime);
         const spin = willFlip ? baseSpin * (0.98 + Math.random() * 0.16) : baseSpin * 0.3;
+        group.rb = {
+          cx,
+          cy,
+          cz,
+          vx: (-cx * pullIn + dirX * (1.6 + p * 1.4)) * TOSS_H_SCALE,
+          vy: (-cy * pullIn + (p > 1.24 ? 2.4 : 0.25)) * TOSS_H_SCALE,
+          vz,
+          rot: new THREE.Euler(0, 0, 0),
+          spinX: spin,
+          spinY: (Math.random() - 0.5) * 0.4,
+          spinZ: (Math.random() - 0.5) * 0.4,
+          halfH: Math.max(...members.map((m) => m.halfH)),
+          airborne: true,
+        };
         for (const m of members) {
-          m.vel.z = vz;
-          m.vel.x += (-cx * pullIn + dirX * (1.6 + p * 1.4) + (Math.random() - 0.5) * 0.3) * TOSS_H_SCALE;
-          m.vel.y += (-cy * pullIn + (p > 1.24 ? 2.4 : 0.25) + (Math.random() - 0.5) * 0.3) * TOSS_H_SCALE;
-          m.angVel.set(spin, (Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 0.8);
+          m.gOff = new THREE.Vector3(m.pos.x - cx, m.pos.y - cy, m.pos.z - cz);
+          m.gRot0 = new THREE.Quaternion().setFromEuler(m.rot);
           m.airborne = true;
         }
       }
@@ -1399,8 +1598,11 @@ export class LevelManager {
     a.bondedWith.add(b);
     b.bondedWith.add(a);
     const rest = Math.hypot(a.pos.x - b.pos.x, a.pos.y - b.pos.y);
+    const restQuat = new THREE.Quaternion().setFromEuler(
+      new THREE.Euler(0, 0, Math.atan2(b.pos.y - a.pos.y, b.pos.x - a.pos.x))
+    );
     // 两块之间拉出一片脆边「桥」，这样粘连一眼看得出来
-    this.crustPairs.push({ a, b, rest, bridge: this._makeCrustBridge() });
+    this.crustPairs.push({ a, b, rest, restQuat, bridge: this._makeCrustBridge() });
     if (!this.crustNotified) {
       this.crustNotified = true;
       this.callbacks.onCrustFormed(this.getHUDState());
@@ -1512,6 +1714,67 @@ export class LevelManager {
     return geo;
   }
 
+  /**
+   * 锅巴片刚体飞行：整片绕质心翻转，成员位置 = 质心 + R·初始偏移，成员朝向 = R·初始朝向。
+   * 落地后把成员交还给普通物理（锅巴约束重新生效）。
+   */
+  _updateCrustRigid(step) {
+    for (const group of this.crustGroups) {
+      const rb = group.rb;
+      if (!rb || !rb.airborne) continue;
+      const members = group.members.filter((m) => !m.dropped);
+      if (members.length === 0) {
+        group.rb = null;
+        continue;
+      }
+
+      rb.vz += GRAVITY * step;
+      rb.cx += rb.vx * step;
+      rb.cy += rb.vy * step;
+      rb.cz += rb.vz * step;
+      rb.rot.x += rb.spinX * step;
+      rb.rot.y += rb.spinY * step;
+      rb.rot.z += rb.spinZ * step;
+
+      const r = Math.hypot(rb.cx, rb.cy);
+      // 整片甩出锅外
+      if (r > PAN_OUTER_R + 0.12 && rb.cz > -0.12) {
+        for (const m of members) {
+          if (!m.dropped) this._recordDrop(m);
+        }
+        group.rb = null;
+        continue;
+      }
+
+      const floorZ = getPanFloorZ(r) + rb.halfH;
+      let landed = false;
+      if (rb.cz <= floorZ && rb.vz < 0) {
+        rb.cz = floorZ;
+        landed = true;
+      }
+
+      this._tmpQuat.setFromEuler(rb.rot);
+      for (const m of members) {
+        this._tmpV3.copy(m.gOff).applyQuaternion(this._tmpQuat);
+        m.pos.set(rb.cx + this._tmpV3.x, rb.cy + this._tmpV3.y, rb.cz + this._tmpV3.z);
+        this._tmpQuat2.copy(this._tmpQuat).multiply(m.gRot0);
+        m.mesh.quaternion.copy(this._tmpQuat2);
+        m.rot.setFromQuaternion(this._tmpQuat2, 'XYZ');
+      }
+
+      if (landed) {
+        const impact = Math.abs(rb.vz);
+        for (const m of members) {
+          m.vel.set(rb.vx * 0.4, rb.vy * 0.4, 0);
+          m.angVel.set(0, 0, 0);
+          m.airborne = false;
+        }
+        this.crustLanded = { x: rb.cx, y: rb.cy, z: rb.cz, impact };
+        group.rb = null;
+      }
+    }
+  }
+
   /** 每帧：找新的粘连对 → 把已粘连的食材拉回原间距并同步速度 → 更新锅巴片网格与朝向 */
   _updateCrustBonds(step) {
     const cfg = this.chunkCfg;
@@ -1605,24 +1868,36 @@ export class LevelManager {
       }
     }
 
-    // 粘连桥：只在两块都在锅里、都没翻面、都没在天上时显示
+    // 粘连桥：两块都在锅里、都没翻面时显示；整片刚体飞行时跟着刚体一起翻（不再在空中消失）
     for (const pair of this.crustPairs) {
       const { a, b, bridge } = pair;
       if (!bridge) continue;
-      const hide =
-        a.dropped || b.dropped || a.airborne || b.airborne || this._isFlippedUp(a) || this._isFlippedUp(b);
+      const hide = a.dropped || b.dropped || this._isFlippedUp(a) || this._isFlippedUp(b);
       bridge.visible = !hide;
       if (hide) continue;
-      const dx = b.pos.x - a.pos.x;
-      const dy = b.pos.y - a.pos.y;
-      const d = Math.hypot(dx, dy);
-      bridge.position.set(
-        (a.pos.x + b.pos.x) * 0.5,
-        (a.pos.y + b.pos.y) * 0.5,
-        Math.min(a.pos.z - a.halfH, b.pos.z - b.halfH) + 0.012
-      );
-      bridge.rotation.z = Math.atan2(dy, dx);
-      bridge.scale.set(d + 0.14, Math.min(a.radius, b.radius) * 0.86, 1);
+      const rb = a.crust && a.crust.rb && a.crust.rb.airborne ? a.crust.rb : null;
+      if (rb) {
+        this._tmpQuat.setFromEuler(rb.rot);
+        this._tmpV3.set(0, 0, -(Math.min(a.halfH, b.halfH) + 0.012)).applyQuaternion(this._tmpQuat);
+        bridge.position.set(
+          (a.pos.x + b.pos.x) * 0.5 + this._tmpV3.x,
+          (a.pos.y + b.pos.y) * 0.5 + this._tmpV3.y,
+          (a.pos.z + b.pos.z) * 0.5 + this._tmpV3.z
+        );
+        bridge.quaternion.copy(this._tmpQuat).multiply(pair.restQuat);
+        bridge.scale.set(pair.rest + 0.14, Math.min(a.radius, b.radius) * 0.86, 1);
+      } else {
+        const dx = b.pos.x - a.pos.x;
+        const dy = b.pos.y - a.pos.y;
+        const d = Math.hypot(dx, dy);
+        bridge.position.set(
+          (a.pos.x + b.pos.x) * 0.5,
+          (a.pos.y + b.pos.y) * 0.5,
+          Math.min(a.pos.z - a.halfH, b.pos.z - b.halfH) + 0.012
+        );
+        bridge.rotation.set(0, 0, Math.atan2(dy, dx));
+        bridge.scale.set(d + 0.14, Math.min(a.radius, b.radius) * 0.86, 1);
+      }
       const charT = Math.min(1, Math.max(a.char || 0, b.char || 0) * 1.35);
       bridge.material.color.copy(this._crustBaseColor).lerp(this._charColor, charT);
     }
@@ -1687,7 +1962,7 @@ export class LevelManager {
   }
 
   _isChunkKind(kind) {
-    return kind === 'fish' || kind === 'tofu' || kind === 'croaker' || kind === 'pancake';
+    return kind === 'fish' || kind === 'tofu' || kind === 'croaker' || kind === 'pancake' || kind === 'veggie';
   }
 
   /** 第三关：单粒熟度（贴锅才涨）与焦糊（连续贴锅太久） */
@@ -1830,6 +2105,7 @@ export class LevelManager {
 
     if (this.chunkCfg) {
       this._updateCrustBonds(step);
+      this._updateCrustRigid(step);
     }
 
     for (const item of this.items) {
@@ -1861,6 +2137,13 @@ export class LevelManager {
       }
 
       activeCount += 1;
+
+      // 锅巴片刚体飞行中：位置/朝向已由 _updateCrustRigid 同步，这里只统计
+      if (item.crust && item.crust.rb && item.crust.rb.airborne) {
+        airborneCount += 1;
+        item.mesh.position.copy(item.pos);
+        continue;
+      }
 
       // 还没震散的饭团：成员跟随团刚体运动（整团一起滑、一起落、一起受热）
       if (item.clump && item.clump.bond > 0) {
@@ -2010,7 +2293,9 @@ export class LevelManager {
           item.vel.y *= slideDamp;
 
           if (r > 0.14) {
-            const slopePull = (r / PAN_INNER_R) * 1.15 * step;
+            // 块状关卡（鱼群/豆腐/蛋饼/香菇苦瓜）要保持整片摆盘不被碗底拽散，碗底拉力调弱
+            const pullK = this.chunkCfg ? 0.42 : 1.15;
+            const slopePull = (r / PAN_INNER_R) * pullK * step;
             item.vel.x -= (item.pos.x / r) * slopePull;
             item.vel.y -= (item.pos.y / r) * slopePull;
           }
@@ -2019,7 +2304,10 @@ export class LevelManager {
         if (item.kind === 'egg' || this._isChunkKind(item.kind)) {
           const flipped = this._isFlippedUp(item);
           const targetRx = flipped ? Math.PI : 0;
-          item.rot.x = THREE.MathUtils.lerp(item.rot.x, targetRx, 0.3);
+          // 按最短角度差收敛（整片刚体翻面后欧拉角可能是 -π，直接 lerp 到 +π 会绕回 0 把食材翻回去）
+          let dRx = targetRx - item.rot.x;
+          dRx = Math.atan2(Math.sin(dRx), Math.cos(dRx));
+          item.rot.x += dRx * 0.3;
           item.rot.y = THREE.MathUtils.lerp(item.rot.y, 0, 0.3);
           item.angVel.multiplyScalar(0.55);
         } else {
@@ -2053,6 +2341,15 @@ export class LevelManager {
 
       item.mesh.position.copy(item.pos);
       item.mesh.rotation.copy(item.rot);
+    }
+
+    if (this.crustLanded) {
+      const cl = this.crustLanded;
+      this.crustLanded = null;
+      if (cl.impact > IMPACT_LAND) {
+        landedThisFrame = true;
+        this.callbacks.onSparkBurst(cl.x, cl.y, cl.z, Math.min(1, cl.impact / IMPACT_SPARK_FULL));
+      }
     }
 
     this.debugAirborne = airborneCount;
@@ -2154,6 +2451,10 @@ export class LevelManager {
     }
   }
 
+  /**
+   * 食材之间互相排挤：每块按“胶囊体”算（沿长轴的一段线段 + 半宽），
+   * 这样小黄鱼能平行紧排成一片而不会被当成圆球挤散；圆块/方块退化成原来的圆形排挤
+   */
   _separateFishChunks() {
     const n = this.items.length;
     for (let i = 0; i < n; i++) {
@@ -2162,13 +2463,41 @@ export class LevelManager {
       for (let j = i + 1; j < n; j++) {
         const b = this.items[j];
         if (b.dropped) continue;
-        const dx = b.pos.x - a.pos.x;
-        const dy = b.pos.y - a.pos.y;
-        const dz = b.pos.z - a.pos.z;
-        const dist = Math.hypot(dx, dy, dz);
-        const minDist = (a.radius + b.radius) * 0.84;
         // 已经粘成锅巴的两块不再互相推开，否则会把整片扯散
         if (a.bondedWith && a.bondedWith.has(b)) continue;
+        // 上下叠着（一块在空中）时不排挤
+        if (Math.abs(b.pos.z - a.pos.z) > a.halfH + b.halfH) continue;
+
+        const ra = a.halfW ?? a.radius;
+        const rb = b.halfW ?? b.radius;
+        const la = Math.max(0, (a.halfL ?? a.radius) - ra);
+        const lb = Math.max(0, (b.halfL ?? b.radius) - rb);
+
+        // 长轴方向 = 局部 X 轴在世界里的方向（鱼身沿 X 建模；翻面后会自动镜像）
+        this._tmpQuat.setFromEuler(a.rot);
+        this._tmpV3.set(1, 0, 0).applyQuaternion(this._tmpQuat);
+        const dax = this._tmpV3.x;
+        const day = this._tmpV3.y;
+        this._tmpQuat.setFromEuler(b.rot);
+        this._tmpV3.set(1, 0, 0).applyQuaternion(this._tmpQuat);
+        const dbx = this._tmpV3.x;
+        const dby = this._tmpV3.y;
+
+        // 两条线段最近点（迭代夹取，2D 足够）
+        let t = 0;
+        let s = 0;
+        for (let k = 0; k < 3; k++) {
+          const px = a.pos.x + dax * t - b.pos.x;
+          const py = a.pos.y + day * t - b.pos.y;
+          s = Math.max(-lb, Math.min(lb, px * dbx + py * dby));
+          const qx = b.pos.x + dbx * s - a.pos.x;
+          const qy = b.pos.y + dby * s - a.pos.y;
+          t = Math.max(-la, Math.min(la, qx * dax + qy * day));
+        }
+        const dx = b.pos.x + dbx * s - (a.pos.x + dax * t);
+        const dy = b.pos.y + dby * s - (a.pos.y + day * t);
+        const dist = Math.hypot(dx, dy);
+        const minDist = ra + rb;
         if (dist > 0.0001 && dist < minDist) {
           const push = (minDist - dist) * 0.35;
           const nx = dx / dist;

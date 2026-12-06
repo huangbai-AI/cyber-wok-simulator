@@ -6,6 +6,7 @@ import { buildWokRig, PAN_CENTER_Y } from './wokBuilder.js';
 import { LevelManager, LEVEL_META } from './levels.js';
 import { WokInputController } from './sensors.js';
 import { PanParticles } from './particles.js';
+import { PanOil } from './oil.js';
 import { installCheatSwipe, CHEAT_SWIPE } from './cheat.js';
 
 const appEl = document.getElementById('app');
@@ -93,6 +94,10 @@ scene.add(bgShadowPlane);
 // 3. 3D 铁锅与长木柄
 const { wokGroup, setGripped } = buildWokRig();
 scene.add(wokGroup);
+
+// 锅里的油：贴锅底的油膜 + 滋啦冒泡（挂在锅上，跟着锅一起颠）
+const oil = new PanOil();
+wokGroup.add(oil.mesh);
 
 const wokAnim = {
   kickY: 0,
@@ -219,6 +224,8 @@ const levels = new LevelManager(scene, {
   onLevelWillLoad() {
     particles.clear();
     sound.setSmokeHiss(0);
+    oil.sizzle = 0.3;
+    oil.boost = 0;
   },
   onLevelChange(idx, hud) {
     clearTimeout(autoAdvanceTimer);
@@ -237,7 +244,8 @@ const levels = new LevelManager(scene, {
     showToast(tip, '', 3200);
   },
   onIngredientDropIn() {
-    sound.playCrackDrop();
+    sound.playCrackDrop(levels.kind);
+    oil.kick(0.85);
     // 下锅瞬间的热油飞溅（鱼块 / 米粒按 1/3 抽样，避免过量）
     const stride = levels.items.length > 20 ? 3 : 1;
     for (let i = 0; i < levels.items.length; i += stride) {
@@ -333,9 +341,11 @@ const levels = new LevelManager(scene, {
   onSparkBurst(x, y, z, intensity) {
     particles.burstSparks(x, y, z, Math.round(4 + intensity * 10), 0.8 + intensity * 0.7);
     sound.playSizzleBurst(intensity);
+    oil.kick(0.25 + intensity * 0.35);
   },
-  onFoodLand(idx) {
-    sound.playLand(idx, 0.75);
+  onFoodLand() {
+    sound.playLand(levels.kind, 0.75);
+    oil.kick(0.5);
   },
   onLevelClear(idx, msg, summary) {
     sound.playClear();
@@ -520,6 +530,26 @@ function animate(now) {
     }
   }
 
+  // 油温越高、贴着锅的食材越多，油越吵（视觉冒泡 + 滋啦声同步）
+  let contact = 0;
+  for (const it of levels.items) {
+    if (!it.dropped && !it.airborne) contact += 1;
+  }
+  const contactRatio = levels.items.length ? contact / levels.items.length : 0;
+  const heatRatio = levels.heatRatio || 0;
+  const sizzle =
+    levels.state === 'playing'
+      ? 0.26 + 0.34 * contactRatio + 0.32 * heatRatio
+      : 0.16;
+  sound.setSizzle(sizzle);
+  sound.tick(dt);
+  oil.update(dt, {
+    sizzle,
+    heat: heatRatio,
+    tiltX: wokAnim.tiltX,
+    tiltY: wokAnim.tiltY,
+  });
+
   particles.update(dt);
   renderer.render(scene, camera);
 }
@@ -559,6 +589,9 @@ window.__WOK_APP__ = {
       flippedUp: levels.items.filter((it) => !it.dropped && levels._isFlippedUp(it)).length,
       sear: levels.items.map((it) => Number((it.sear || 0).toFixed(2))),
       rotX: levels.items.map((it) => Number(it.rot.x.toFixed(2))),
+      rotY: levels.items.map((it) => Number(it.rot.y.toFixed(2))),
+      rotZ: levels.items.map((it) => Number(it.rot.z.toFixed(2))),
+      pos: levels.items.map((it) => [Number(it.pos.x.toFixed(2)), Number(it.pos.y.toFixed(2))]),
       airborneFlags: levels.items.map((it) => it.airborne),
       // 蛋清自发外流：平均半径 / 初始平均半径（1 = 还没摊开）与最远液舌
       eggCook: levels.items[0] && levels.items[0].kind === 'egg' ? Number((levels.items[0].cook || 0).toFixed(3)) : null,

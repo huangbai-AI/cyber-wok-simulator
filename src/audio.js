@@ -9,6 +9,9 @@ class SoundEngine {
     this.hissGain = null;
     this.lastSizzleBurstAt = 0;
     this.unlocked = false;
+    this.sizzleLevel = 0.3;
+    this.sizzleBoost = 0;
+    this.crackleCarry = 0;
   }
 
   unlock() {
@@ -56,7 +59,7 @@ class SoundEngine {
     filter.Q.value = 0.9;
 
     const gain = this.ctx.createGain();
-    gain.gain.value = 0.014;
+    gain.gain.value = 0.03;
 
     src.connect(filter);
     filter.connect(gain);
@@ -78,6 +81,48 @@ class SoundEngine {
     hissGain.connect(this.ctx.destination);
     hissSrc.start();
     this.hissGain = hissGain;
+  }
+
+  /** 锅里油温越高、食材越多，滋啦底噪越响（0~1） */
+  setSizzle(level) {
+    this.sizzleLevel = Math.max(0, Math.min(1, level));
+  }
+
+  /** 每帧调用：把滋啦强度写进增益，并随机炸几个油泡爆点（滋啦滋啦的“滋啦”就是它） */
+  tick(dt) {
+    if (!this.ctx || !this.sizzleGain || this.ctx.state !== 'running') return;
+    this.sizzleBoost *= Math.exp(-3.2 * dt);
+    const level = Math.min(1, this.sizzleLevel + this.sizzleBoost);
+    const now = this.ctx.currentTime;
+    this.sizzleGain.gain.setTargetAtTime(0.018 + level * 0.075, now, 0.08);
+
+    this.crackleCarry += dt * (2 + 26 * level);
+    let guard = 0;
+    while (this.crackleCarry >= 1 && guard++ < 6) {
+      this.crackleCarry -= 1;
+      if (Math.random() < 0.3 + 0.7 * level) this._playCrackle(0.25 + 0.75 * level);
+    }
+  }
+
+  /** 单个油泡炸开：几十毫秒的高频噪声爆点 */
+  _playCrackle(power = 0.5) {
+    if (!this.ctx || !this.noiseBuffer) return;
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = 2400 + Math.random() * 4200;
+    filter.Q.value = 1.4 + Math.random() * 2.2;
+    const g = this.ctx.createGain();
+    const vol = (0.035 + Math.random() * 0.075) * (0.4 + power * 0.8);
+    g.gain.setValueAtTime(vol, now);
+    g.gain.exponentialRampToValueAtTime(0.0008, now + 0.02 + Math.random() * 0.05);
+    src.connect(filter);
+    filter.connect(g);
+    g.connect(this.ctx.destination);
+    src.start(now, Math.random() * 1.5);
+    src.stop(now + 0.09);
   }
 
   /** 油星飞溅的滋啦声（按撞击力度，60ms 内只响一次，避免一帧多声） */
@@ -110,27 +155,40 @@ class SoundEngine {
     this.hissGain.gain.setTargetAtTime(v, this.ctx.currentTime, 0.12);
   }
 
-  /** 生蛋/食材下锅滋啦声 */
-  playCrackDrop() {
+  /** 食材下锅滋啦声（按食材区分） */
+  playCrackDrop(kind = 'egg') {
     if (!this.ctx || !this.noiseBuffer) return;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(240, now);
-    osc.frequency.exponentialRampToValueAtTime(92, now + 0.09);
-    g.gain.setValueAtTime(0.14, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+    const voice = DROP_VOICES[kind] || DROP_VOICES.egg;
+    osc.type = voice.type;
+    osc.frequency.setValueAtTime(voice.f0 * (0.94 + Math.random() * 0.12), now);
+    osc.frequency.exponentialRampToValueAtTime(voice.f1, now + voice.dur);
+    g.gain.setValueAtTime(voice.vol, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + voice.dur + 0.02);
     osc.connect(g);
     g.connect(this.ctx.destination);
     osc.start(now);
-    osc.stop(now + 0.11);
-    if (this.sizzleGain) {
-      this.sizzleGain.gain.cancelScheduledValues(now);
-      this.sizzleGain.gain.setValueAtTime(0.02, now);
-      this.sizzleGain.gain.linearRampToValueAtTime(0.088, now + 0.04);
-      this.sizzleGain.gain.exponentialRampToValueAtTime(0.016, now + 0.6);
-    }
+    osc.stop(now + voice.dur + 0.03);
+
+    // 贴着油面的滋啦爆点
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = voice.nType;
+    filter.frequency.value = voice.nFreq;
+    const ng = this.ctx.createGain();
+    ng.gain.setValueAtTime(0.001, now);
+    ng.gain.linearRampToValueAtTime(voice.noise, now + 0.02);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.28 + voice.sizzle * 0.3);
+    src.connect(filter);
+    filter.connect(ng);
+    ng.connect(this.ctx.destination);
+    src.start(now, Math.random() * 1.2);
+    src.stop(now + 0.7);
+
+    this.sizzleBoost = Math.max(this.sizzleBoost, 0.75 * voice.sizzle + 0.25);
     this.vibrate(14);
   }
 
@@ -218,48 +276,43 @@ class SoundEngine {
     this.vibrate(18);
   }
 
-  /** 食材落回热锅的拟真声（按关卡区分） */
-  playLand(levelIndex, intensity = 0.7) {
+  /** 食材落回热锅的拟真声（按食材区分：蛋软糯、鱼块沉、小黄鱼脆、蛋饼闷、豆腐湿、香菇木质） */
+  playLand(kind, intensity = 0.7) {
     if (!this.ctx || !this.noiseBuffer) return;
     const now = this.ctx.currentTime;
+    const voice = LAND_VOICES[kind] || LAND_VOICES.fish;
 
-    // 1. 瞬间增强油煎滋啦声
-    if (this.sizzleGain) {
-      this.sizzleGain.gain.cancelScheduledValues(now);
-      this.sizzleGain.gain.setValueAtTime(0.016, now);
-      this.sizzleGain.gain.linearRampToValueAtTime(0.055 + intensity * 0.05, now + 0.03);
-      this.sizzleGain.gain.exponentialRampToValueAtTime(0.014, now + 0.42);
-    }
+    // 1. 落锅瞬间油猛地滋啦一下
+    this.sizzleBoost = Math.max(this.sizzleBoost, 0.35 + intensity * 0.45);
 
     // 2. 物理碰撞主音
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
-    if (levelIndex === 0) {
-      // 荷包蛋软糯“啪唧”
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(165, now);
-      osc.frequency.exponentialRampToValueAtTime(68, now + 0.09);
-      gain.gain.setValueAtTime(0.18 * intensity, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
-    } else if (levelIndex === 1) {
-      // 鱼块沉实翻滚声
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(210 + Math.random() * 50, now);
-      osc.frequency.exponentialRampToValueAtTime(88, now + 0.075);
-      gain.gain.setValueAtTime(0.11 * intensity, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
-    } else {
-      // 蛋炒饭颗粒“沙沙”脆响
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(520 + Math.random() * 240, now);
-      osc.frequency.exponentialRampToValueAtTime(180, now + 0.045);
-      gain.gain.setValueAtTime(0.05 * intensity, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
-    }
+    osc.type = voice.type;
+    const jitter = 0.9 + Math.random() * 0.22;
+    osc.frequency.setValueAtTime(voice.f0 * jitter, now);
+    osc.frequency.exponentialRampToValueAtTime(voice.f1, now + voice.dur);
+    gain.gain.setValueAtTime(voice.vol * intensity, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + voice.dur + 0.01);
     osc.connect(gain);
     gain.connect(this.ctx.destination);
     osc.start(now);
-    osc.stop(now + 0.12);
+    osc.stop(now + voice.dur + 0.03);
+
+    // 3. 食材自带的质感噪声（湿的闷、干的脆）
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = voice.nType;
+    filter.frequency.value = voice.nFreq;
+    const ng = this.ctx.createGain();
+    ng.gain.setValueAtTime(voice.noise * intensity, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + voice.nDur);
+    src.connect(filter);
+    filter.connect(ng);
+    ng.connect(this.ctx.destination);
+    src.start(now, Math.random() * 1.2);
+    src.stop(now + voice.nDur + 0.03);
 
     if (intensity > 0.35) {
       this.vibrate(12);
@@ -358,5 +411,35 @@ class SoundEngine {
     }
   }
 }
+
+/**
+ * 下锅音色表：type 波形 / f0→f1 滑音 / dur 时长 / vol 音量 / noise 噪声质感 / nType+nFreq 噪声滤波
+ */
+const DROP_VOICES = {
+  egg: { type: 'sine', f0: 240, f1: 92, dur: 0.09, vol: 0.14, noise: 0.2, nType: 'highpass', nFreq: 2200, sizzle: 1 },
+  fish: { type: 'triangle', f0: 260, f1: 96, dur: 0.08, vol: 0.13, noise: 0.16, nType: 'highpass', nFreq: 2600, sizzle: 0.9 },
+  croaker: { type: 'triangle', f0: 340, f1: 150, dur: 0.055, vol: 0.1, noise: 0.2, nType: 'highpass', nFreq: 3400, sizzle: 1 },
+  pancake: { type: 'sine', f0: 190, f1: 80, dur: 0.1, vol: 0.13, noise: 0.15, nType: 'bandpass', nFreq: 1800, sizzle: 0.8 },
+  tofu: { type: 'sine', f0: 150, f1: 62, dur: 0.11, vol: 0.15, noise: 0.12, nType: 'bandpass', nFreq: 1400, sizzle: 0.7 },
+  veggie: { type: 'triangle', f0: 215, f1: 105, dur: 0.08, vol: 0.12, noise: 0.15, nType: 'bandpass', nFreq: 2100, sizzle: 0.85 },
+  rice: { type: 'triangle', f0: 420, f1: 170, dur: 0.05, vol: 0.08, noise: 0.2, nType: 'highpass', nFreq: 3800, sizzle: 1 },
+};
+
+const LAND_VOICES = {
+  // 荷包蛋：软糯“啪唧”
+  egg: { type: 'sine', f0: 165, f1: 68, dur: 0.09, vol: 0.18, noise: 0.1, nType: 'lowpass', nFreq: 700, nDur: 0.12 },
+  // 鱼块：沉实翻滚
+  fish: { type: 'triangle', f0: 215, f1: 88, dur: 0.075, vol: 0.11, noise: 0.07, nType: 'bandpass', nFreq: 1400, nDur: 0.1 },
+  // 小黄鱼：薄脆“嗒”+ 干爽油爆
+  croaker: { type: 'triangle', f0: 340, f1: 150, dur: 0.05, vol: 0.08, noise: 0.12, nType: 'highpass', nFreq: 3200, nDur: 0.14 },
+  // 蛋饼：软塌“噗”
+  pancake: { type: 'sine', f0: 140, f1: 70, dur: 0.1, vol: 0.15, noise: 0.08, nType: 'lowpass', nFreq: 900, nDur: 0.12 },
+  // 豆腐：湿软“噗叽”
+  tofu: { type: 'sine', f0: 120, f1: 58, dur: 0.11, vol: 0.16, noise: 0.06, nType: 'lowpass', nFreq: 520, nDur: 0.14 },
+  // 香菇苦瓜：木质“咚”
+  veggie: { type: 'triangle', f0: 185, f1: 96, dur: 0.08, vol: 0.12, noise: 0.09, nType: 'bandpass', nFreq: 1100, nDur: 0.1 },
+  // 蛋炒饭：颗粒“沙沙”
+  rice: { type: 'triangle', f0: 560, f1: 190, dur: 0.045, vol: 0.05, noise: 0.14, nType: 'highpass', nFreq: 4200, nDur: 0.1 },
+};
 
 export const sound = new SoundEngine();

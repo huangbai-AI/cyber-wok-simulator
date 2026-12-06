@@ -506,3 +506,145 @@ export function createCroakerSkinTexture() {
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
+
+/** 香菇菌盖顶面（俯视）：棕褐菌盖 + 十字花刀（奶白切口） */
+export function createShiitakeCapTexture() {
+  const s = 512;
+  const canvas = makeCanvas(s, s);
+  const ctx = canvas.getContext('2d');
+  const c = s / 2;
+
+  // 1. 菌盖底色：中心浅、边缘深的棕褐径向渐变
+  const g = ctx.createRadialGradient(c, c, s * 0.04, c, c, s * 0.5);
+  g.addColorStop(0.0, '#a87444');
+  g.addColorStop(0.5, '#86552c');
+  g.addColorStop(1.0, '#5c3719');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, s, s);
+
+  // 2. 放射状细纹
+  ctx.strokeStyle = 'rgba(58, 32, 12, 0.22)';
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 96; i++) {
+    const a = (i / 96) * Math.PI * 2 + (i % 3) * 0.02;
+    const r0 = s * (0.08 + ((i * 7) % 10) / 70);
+    ctx.beginPath();
+    ctx.moveTo(c + Math.cos(a) * r0, c + Math.sin(a) * r0);
+    ctx.lineTo(c + Math.cos(a) * s * 0.49, c + Math.sin(a) * s * 0.49);
+    ctx.stroke();
+  }
+
+  // 3. 十字花刀：两道张开的奶白切口（先画深色切口阴影，再画奶白切面）
+  const drawCut = (angle) => {
+    ctx.save();
+    ctx.translate(c, c);
+    ctx.rotate(angle);
+    ctx.fillStyle = 'rgba(38, 18, 6, 0.6)';
+    ctx.beginPath();
+    ctx.moveTo(-s * 0.35, 0);
+    ctx.quadraticCurveTo(0, -s * 0.055, s * 0.35, 0);
+    ctx.quadraticCurveTo(0, s * 0.055, -s * 0.35, 0);
+    ctx.fill();
+    ctx.fillStyle = '#f3e2c4';
+    ctx.beginPath();
+    ctx.moveTo(-s * 0.31, 0);
+    ctx.quadraticCurveTo(0, -s * 0.032, s * 0.31, 0);
+    ctx.quadraticCurveTo(0, s * 0.032, -s * 0.31, 0);
+    ctx.fill();
+    // 切面里的细纤维纹
+    ctx.strokeStyle = 'rgba(196, 164, 116, 0.55)';
+    ctx.lineWidth = 1.5;
+    for (let k = -4; k <= 4; k++) {
+      ctx.beginPath();
+      ctx.moveTo(k * s * 0.06, -s * 0.014);
+      ctx.lineTo(k * s * 0.06, s * 0.014);
+      ctx.stroke();
+    }
+    ctx.restore();
+  };
+  drawCut(Math.PI * 0.25);
+  drawCut(Math.PI * 0.75);
+
+  // 4. 菌盖边缘一圈深色
+  ctx.strokeStyle = 'rgba(44, 24, 10, 0.5)';
+  ctx.lineWidth = s * 0.045;
+  ctx.beginPath();
+  ctx.arc(c, c, s * 0.475, 0, Math.PI * 2);
+  ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** 香菇底面菌褶（煎面）：奶白底 + 放射状菌褶纹，煎后整体转金黄 */
+export function createShiitakeGillTexture() {
+  const s = 256;
+  const canvas = makeCanvas(s, s);
+  const ctx = canvas.getContext('2d');
+  const c = s / 2;
+
+  const g = ctx.createRadialGradient(c, c, s * 0.05, c, c, s * 0.5);
+  g.addColorStop(0.0, '#f6ead2');
+  g.addColorStop(0.7, '#ecd9b4');
+  g.addColorStop(1.0, '#d9bf90');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, s, s);
+
+  // 菌褶：密密的放射线
+  for (let i = 0; i < 120; i++) {
+    const a = (i / 120) * Math.PI * 2;
+    const r0 = s * 0.13;
+    ctx.strokeStyle = i % 2 ? 'rgba(150, 118, 72, 0.55)' : 'rgba(168, 136, 88, 0.4)';
+    ctx.lineWidth = i % 2 ? 2 : 1.2;
+    ctx.beginPath();
+    ctx.moveTo(c + Math.cos(a) * r0, c + Math.sin(a) * r0);
+    ctx.lineTo(c + Math.cos(a) * s * 0.49, c + Math.sin(a) * s * 0.49);
+    ctx.stroke();
+  }
+
+  // 中心菌柄切口
+  ctx.fillStyle = '#f8efdc';
+  ctx.beginPath();
+  ctx.arc(c, c, s * 0.13, 0, Math.PI * 2);
+  ctx.fill();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** 苦瓜表皮：翠绿底 + 浅色疣点与纵向棱纹 */
+export function createBitterMelonTexture() {
+  const s = 256;
+  const canvas = makeCanvas(s, s);
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = '#4fa62b';
+  ctx.fillRect(0, 0, s, s);
+
+  // 深浅交错的绿斑
+  for (let i = 0; i < 90; i++) {
+    const x = Math.random() * s;
+    const y = Math.random() * s;
+    const r = 8 + Math.random() * 22;
+    ctx.fillStyle = Math.random() > 0.5 ? 'rgba(120, 200, 70, 0.28)' : 'rgba(30, 96, 20, 0.26)';
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 疣点（苦瓜表面的颗粒）
+  for (let i = 0; i < 260; i++) {
+    const x = Math.random() * s;
+    const y = Math.random() * s;
+    ctx.fillStyle = `rgba(190, 236, 130, ${0.35 + Math.random() * 0.4})`;
+    ctx.beginPath();
+    ctx.arc(x, y, 1.4 + Math.random() * 2.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
